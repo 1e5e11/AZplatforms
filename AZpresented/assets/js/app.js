@@ -16,6 +16,12 @@
   var LANG_KEY = 'abyss_lang';
   var THEME_KEY = 'abyss_theme';
   var AI_KEY_STORE = 'abyss_deepseek_key';
+  var BLOCK_KEY = 'abyss_blocked';
+  var NEWS_WEATHER_BLOCK = {
+    authors: ['News', 'Weather'],
+    categories: ['News', 'Weather'],
+    tags: ['新闻', '天气']
+  };
   var DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
   var DEEPSEEK_MODEL = 'deepseek-chat';
   var AI_AUTHOR = (function () {
@@ -263,6 +269,8 @@
     lastPage: 1,
     categories: [],
     authors: [],
+    tags: [],
+    blockPanel: false,
     contrib: null,
     contribAuthor: '',
     contribDay: '',
@@ -292,6 +300,7 @@
     pushSubscribers: 0
   };
   state.draft = emptyDraft();
+  var blocked = readBlocked();
 
   var ticket = 0;
   var searchTimer = null;
@@ -306,6 +315,92 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
+  }
+
+  function normalizeBlockList(value) {
+    if (!Array.isArray(value)) return [];
+    var out = [];
+    value.forEach(function (item) {
+      var text = String(item == null ? '' : item).trim();
+      if (text && out.indexOf(text) < 0 && out.length < 200) out.push(text);
+    });
+    return out;
+  }
+
+  function readBlocked() {
+    var stored = {};
+    try {
+      stored = JSON.parse(localStorage.getItem(BLOCK_KEY) || 'null') || {};
+    } catch (e) {
+      stored = {};
+    }
+    return {
+      authors: normalizeBlockList(stored.authors),
+      categories: normalizeBlockList(stored.categories),
+      tags: normalizeBlockList(stored.tags)
+    };
+  }
+
+  function saveBlocked() {
+    try {
+      localStorage.setItem(BLOCK_KEY, JSON.stringify(blocked));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function blockedTotal() {
+    return blocked.authors.length + blocked.categories.length + blocked.tags.length;
+  }
+
+  function newsWeatherBlocked() {
+    return ['authors', 'categories', 'tags'].every(function (kind) {
+      return NEWS_WEATHER_BLOCK[kind].every(function (value) {
+        return blocked[kind].indexOf(value) >= 0;
+      });
+    });
+  }
+
+  function appendBlockParams(params) {
+    blocked.authors.forEach(function (value) { params.append('block_author', value); });
+    blocked.categories.forEach(function (value) { params.append('block_category', value); });
+    blocked.tags.forEach(function (value) { params.append('block_tag', value); });
+    return params;
+  }
+
+  function afterBlocksChanged() {
+    saveBlocked();
+    if (state.contribAuthor && blocked.authors.indexOf(state.contribAuthor) >= 0) {
+      state.contribAuthor = '';
+    }
+    renderRoute();
+  }
+
+  function toggleBlocked(kind, value) {
+    if (!value || ['authors', 'categories', 'tags'].indexOf(kind) < 0) return;
+    var list = blocked[kind];
+    var index = list.indexOf(value);
+    if (index >= 0) list.splice(index, 1);
+    else list.push(value);
+    afterBlocksChanged();
+  }
+
+  function toggleNewsWeatherBlock() {
+    var on = !newsWeatherBlocked();
+    ['authors', 'categories', 'tags'].forEach(function (kind) {
+      NEWS_WEATHER_BLOCK[kind].forEach(function (value) {
+        var list = blocked[kind];
+        var index = list.indexOf(value);
+        if (on && index < 0) list.push(value);
+        if (!on && index >= 0) list.splice(index, 1);
+      });
+    });
+    afterBlocksChanged();
+  }
+
+  function clearBlocks() {
+    blocked = { authors: [], categories: [], tags: [] };
+    afterBlocksChanged();
   }
 
   function pad(n) {
@@ -952,10 +1047,13 @@
     });
     if (state.query) params.set('q', state.query);
     if (state.category) params.set('category', state.category);
+    appendBlockParams(params);
     try {
       var results = await Promise.all([
         request('/posts?' + params.toString(), { auth: true }),
-        request('/categories')
+        request('/categories'),
+        request('/authors'),
+        request('/tags').catch(function () { return { tags: [] }; })
       ]);
       if (my !== ticket) return;
       var total = Number(results[0].total || 0);
@@ -969,6 +1067,8 @@
       state.page = page;
       state.lastPage = lastPage;
       state.categories = results[1].categories || [];
+      state.authors = results[2].authors || [];
+      state.tags = results[3].tags || [];
       view.innerHTML = homeHtml();
       setDefaultStatus();
     } catch (e) {
@@ -998,7 +1098,9 @@
         '</p><p class="empty-text">' +
         (state.query || state.category
           ? L('换个关键词或分类试试。', 'Try another keyword or category.')
-          : L('管理员登录后即可发布第一篇。', 'Sign in as admin to publish the first post.')) +
+          : blockedTotal()
+            ? L('当前屏蔽设置隐藏了全部文章，可以在上方取消。', 'Your blocking settings hide every post. Adjust them above.')
+            : L('管理员登录后即可发布第一篇。', 'Sign in as admin to publish the first post.')) +
         '</p></div>';
 
     return (
@@ -1010,12 +1112,15 @@
       (state.query || state.category
         ? L('筛选出 ' + state.total + ' 篇', state.total + ' found')
         : postCount(state.total)) +
+      (blockedTotal() ? ' · ' + L('已屏蔽 ' + blockedTotal() + ' 项', 'blocking ' + blockedTotal()) : '') +
       (state.lastPage > 1
         ? ' · ' + L('第 ' + state.page + ' / ' + state.lastPage + ' 页',
           'Page ' + state.page + ' of ' + state.lastPage)
         : '') +
       '</span></div>' +
       '<div class="category-strip">' + categoryChips + '</div>' +
+      blockBarHtml() +
+      blockPanelHtml({ authors: state.authors, categories: state.categories, tags: state.tags }) +
       '<div class="post-list">' + rows + '</div>' +
       paginationHtml() +
       '</section></div>'
@@ -1048,6 +1153,79 @@
     );
   }
 
+  /* ---------- public: blocking ---------- */
+
+  function facetNames(items) {
+    return (items || [])
+      .map(function (item) {
+        return typeof item === 'string' ? item : (item && item.name) || '';
+      })
+      .filter(Boolean);
+  }
+
+  function blockChipValues(kind, items) {
+    var values = facetNames(items);
+    blocked[kind].forEach(function (value) {
+      if (values.indexOf(value) < 0) values.push(value);
+    });
+    return values;
+  }
+
+  function blockBarHtml() {
+    var nw = newsWeatherBlocked();
+    var total = blockedTotal();
+    return (
+      '<div class="block-bar">' +
+      '<button class="tag' + (state.blockPanel ? ' active' : '') + '" data-action="toggle-block-panel">' +
+      (state.blockPanel ? L('收起屏蔽设置', 'Hide blocking') : L('屏蔽设置', 'Blocking')) + '</button>' +
+      '<button class="tag' + (nw ? ' active' : '') + '" data-action="toggle-news-weather">' +
+      (nw
+        ? L('恢复新闻和天气', 'Unblock news &amp; weather')
+        : L('屏蔽所有新闻和天气', 'Block all news &amp; weather')) + '</button>' +
+      (total
+        ? '<button class="tag" data-action="clear-blocks">' + L('清除全部屏蔽', 'Clear all') + '</button>' +
+          '<span class="block-summary">' + L('已屏蔽 ' + total + ' 项', 'Blocking ' + total + ' item(s)') + '</span>'
+        : '') +
+      '</div>'
+    );
+  }
+
+  function blockPanelHtml(facets) {
+    if (!state.blockPanel) return '';
+    facets = facets || {};
+    var groups = [
+      { kind: 'authors', label: L('作者', 'Authors'), items: facets.authors },
+      { kind: 'categories', label: L('主题', 'Topics'), items: facets.categories },
+      { kind: 'tags', label: L('标签', 'Tags'), items: facets.tags }
+    ];
+    var body = groups.map(function (group) {
+      var values = blockChipValues(group.kind, group.items);
+      var chips = values.length
+        ? values.map(function (value) {
+          var on = blocked[group.kind].indexOf(value) >= 0;
+          return '<button class="tag block-chip' + (on ? ' is-blocked' : '') +
+            '" data-action="toggle-block" data-block-kind="' + esc(group.kind) +
+            '" data-block-value="' + esc(value) + '"' +
+            (on ? ' title="' + L('点击取消屏蔽', 'Click to unblock') + '"' : '') +
+            '>' + esc(value) + '</button>';
+        }).join('')
+        : '<span class="block-empty">' + L('暂无', 'None') + '</span>';
+      return '<div class="block-group"><span class="block-label">' + esc(group.label) +
+        '</span>' + chips + '</div>';
+    }).join('');
+    return '<div class="block-panel">' +
+      '<p class="block-hint">' + L(
+        '点击作者、主题或标签即可屏蔽，再点一次取消。屏蔽只保存在当前浏览器。',
+        'Click an author, topic or tag to block it; click again to unblock. Settings stay in this browser.'
+      ) + '</p>' + body + '</div>';
+  }
+
+  function redrawPublic() {
+    if (state.route && state.route.name === 'contributions' && state.contrib) refreshContrib();
+    else if (state.route && state.route.name === 'home') view.innerHTML = homeHtml();
+    else renderRoute();
+  }
+
   /* ---------- public: contribution wall ---------- */
 
   var CONTRIB_DAY_MS = 86400000;
@@ -1055,7 +1233,8 @@
   async function renderContributions(my) {
     showLoading(L('正在统计投稿…', 'Counting contributions…'));
     try {
-      var data = await request('/contributions?days=371', { auth: true });
+      var params = appendBlockParams(new URLSearchParams({ days: '371' }));
+      var data = await request('/contributions?' + params.toString(), { auth: true });
       if (my !== ticket) return;
       state.contrib = data;
       state.contribDay = '';
@@ -1231,6 +1410,7 @@
           author.count + '</span></button>';
       }).join('');
 
+    var facets = data.facets || { authors: data.authors || [], categories: [], tags: [] };
     var weekdays = lang === 'en'
       ? ['', 'Mon', '', 'Wed', '', 'Fri', '']
       : ['', '一', '', '三', '', '五', ''];
@@ -1240,12 +1420,16 @@
       '<div class="workspace"><section class="panel glass main-panel">' +
       '<div class="panel-head"><h1 class="panel-title">' + L('贡献墙', 'Contribution wall') + '</h1>' +
       '<span class="panel-note">' + L('近 53 周', 'Last 53 weeks') + ' · ' +
-      L(total + ' 篇', total + (total === 1 ? ' post' : ' posts')) + '</span></div>' +
+      L(total + ' 篇', total + (total === 1 ? ' post' : ' posts')) +
+      (blockedTotal() ? ' · ' + L('已屏蔽 ' + blockedTotal() + ' 项', 'blocking ' + blockedTotal()) : '') +
+      '</span></div>' +
       '<p class="contrib-intro">' + L(
         '每格是一天，颜色越深表示当天发布的文章越多。点格子可以看当天的文章。',
         'Each square is a day; darker means more posts published. Click a square to see that day’s posts.'
       ) + '</p>' +
       '<div class="contrib-chips">' + chips + '</div>' +
+      blockBarHtml() +
+      blockPanelHtml(facets) +
       '<div class="contrib-scroll"><div class="contrib-grid-wrap">' +
       '<div class="contrib-topline"><span class="contrib-gutter"></span>' +
       '<div class="contrib-months" style="grid-template-columns:repeat(' + grid.weeks.length +
@@ -3186,6 +3370,19 @@
         state.category = '';
         searchInput.value = state.query;
         backToFirstPage();
+        break;
+      case 'toggle-block-panel':
+        state.blockPanel = !state.blockPanel;
+        redrawPublic();
+        break;
+      case 'toggle-block':
+        toggleBlocked(target.dataset.blockKind, target.dataset.blockValue);
+        break;
+      case 'toggle-news-weather':
+        toggleNewsWeatherBlock();
+        break;
+      case 'clear-blocks':
+        clearBlocks();
         break;
       case 'contrib-author':
         state.contribAuthor = target.dataset.author || '';

@@ -411,6 +411,72 @@ select.az-input {
   color: var(--az-on-accent);
 }
 
+/* ---------- blocking ---------- */
+
+.block-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.block-bar .tag.active {
+  background: var(--az-accent);
+  border-color: var(--az-accent);
+  color: var(--az-on-accent);
+}
+
+.block-summary {
+  font-size: 11px;
+  color: var(--az-muted);
+}
+
+.block-panel {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--az-accent-alpha);
+  border-radius: .15em;
+  background: var(--az-hover-tint);
+}
+
+.block-hint {
+  margin: 0 0 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--az-placeholder);
+}
+
+.block-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.block-label {
+  flex: 0 0 auto;
+  min-width: 40px;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--az-placeholder);
+}
+
+.block-chip.is-blocked {
+  background: var(--az-accent);
+  border-color: var(--az-accent);
+  color: var(--az-on-accent);
+}
+
+.block-chip.is-blocked::after { content: ' ×'; }
+
+.block-empty {
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--az-placeholder);
+}
+
 .post-list { margin: 0 -10px; }
 
 .post-row {
@@ -1589,19 +1655,19 @@ body.article-view .reader-shell {
 
 /* ---------- scrollbars ---------- */
 
-html, body {
-  scrollbar-width: thin;
-  scrollbar-color: var(--az-accent-alpha) transparent;
+/* Firefox 只能近似原生滚动条；一旦声明 scrollbar-width/color，Chromium 会忽略
+   全部 ::-webkit-scrollbar 规则，所以用 -moz-appearance 把回退限制在 Firefox。 */
+@supports (-moz-appearance: none) {
+  html,
+  html * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--az-accent-alpha) transparent;
+  }
 }
 
-.az-ui * {
-  scrollbar-width: thin;
-  scrollbar-color: var(--az-accent-alpha) transparent;
-}
-
-.az-ui *::-webkit-scrollbar,
 html::-webkit-scrollbar,
-body::-webkit-scrollbar {
+body::-webkit-scrollbar,
+.az-ui *::-webkit-scrollbar {
   width: 14px;
   height: 14px;
   border-radius: .15em;
