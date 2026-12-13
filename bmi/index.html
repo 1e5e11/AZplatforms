@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BMI 逆向数论计算器 — 由精确 BMI 反推所有身高与体重组合</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .mono-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-indigo-100 selection:text-indigo-900">
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="calculator" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            BMI 逆向数论计算器
+            <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">BigInt 任意位精度</span>
+          </h1>
+          <p class="text-xs text-slate-500">输入多位数精确 BMI、分数或循环小数，穷举范围内所有符合条件的身高与体重</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="toggleForwardHelperBtn" type="button" class="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition">
+          <i data-lucide="flask-conical" class="w-3.5 h-3.5 text-indigo-600"></i>
+          <span>正向生成测试 BMI</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible Forward BMI Generator -->
+    <div id="forwardHelperPanel" class="hidden border-t border-slate-100 bg-indigo-50/60">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-end gap-3">
+        <div class="text-xs text-slate-600 mr-1 self-center">
+          <span class="font-semibold text-indigo-900">正向验算造数器：</span>用已知身高体重生成高精度 BMI 并填入逆向计算器测试反推效果
+        </div>
+        <div class="flex items-center gap-2">
+          <div>
+            <label for="fwdHeight" class="block text-[11px] font-medium text-slate-600 mb-0.5">测试身高 (cm)</label>
+            <input id="fwdHeight" type="number" step="0.1" min="0.1" max="100000" value="175" class="w-28 px-2.5 py-1.5 text-xs mono-num rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          </div>
+          <div>
+            <label for="fwdWeight" class="block text-[11px] font-medium text-slate-600 mb-0.5">测试体重 (kg)</label>
+            <input id="fwdWeight" type="number" step="0.1" min="0.1" max="100000000" value="68" class="w-28 px-2.5 py-1.5 text-xs mono-num rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          </div>
+          <div>
+            <label for="fwdDigits" class="block text-[11px] font-medium text-slate-600 mb-0.5">生成格式</label>
+            <select id="fwdDigits" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="16">16 位小数</option>
+              <option value="8">8 位小数</option>
+              <option value="6">6 位小数 (临界唯一精度)</option>
+              <option value="2">2 位小数 (常见体脂秤)</option>
+              <option value="fraction">最简精确分数 (p/q)</option>
+            </select>
+          </div>
+          <button id="applyForwardBtn" type="button" class="self-end px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-sm transition">
+            生成并填入反推
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Left Control Column -->
+    <section class="lg:col-span-5 flex flex-col gap-5">
+      <!-- Card 1: BMI Input & Match Mode -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex items-center justify-between mb-2">
+          <label for="bmiInput" class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i>
+            输入目标 BMI 数值
+          </label>
+          <span id="bmiCategoryBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            正常范围
+          </span>
+        </div>
+
+        <div class="relative">
+          <input
+            id="bmiInput"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            spellcheck="false"
+            value="22.20408163265306"
+            placeholder="例如 22.204081632653、25、200/9 或 22.(2)"
+            class="w-full px-3.5 py-3 pr-10 text-base sm:text-lg mono-num font-semibold rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+          >
+          <button id="clearBmiBtn" type="button" title="清空输入" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 rounded-md">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div id="bmiParseHint" class="mt-2 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-1">
+          <span>支持任意位长小数、精确分数（如 <code class="mono-num bg-slate-100 px-1 rounded">1088/49</code>）或循环小数（如 <code class="mono-num bg-slate-100 px-1 rounded">22.(2)</code>）</span>
+        </div>
+
+        <!-- Preset Chips -->
+        <div class="mt-3.5 pt-3.5 border-t border-slate-100">
+          <div class="text-xs font-medium text-slate-500 mb-2">典型数论案例一键体验：</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-preset-bmi="25" data-preset-prec="int" class="preset-chip text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-700 transition">
+              <span class="mono-num font-semibold">25</span> · 整数 4 组解
+            </button>
+            <button type="button" data-preset-bmi="22.(2)" data-preset-prec="int" class="preset-chip text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-700 transition">
+              <span class="mono-num font-semibold">22.(2)</span> · 循环小数 3 组解
+            </button>
+            <button type="button" data-preset-bmi="22.20408163265306" data-preset-prec="int" class="preset-chip text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-700 transition">
+              <span class="mono-num font-semibold">22.2040816...</span> · 唯一锁定 175/68
+            </button>
+            <button type="button" data-preset-bmi="19.2" data-preset-prec="dec1" data-preset-mode="exact" class="preset-chip text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-700 transition">
+              <span class="mono-num font-semibold">19.2</span> · 一位小数解锁 .5cm
+            </button>
+            <button type="button" data-preset-bmi="22.239998051964" data-preset-prec="dec1" class="preset-chip text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-700 transition">
+              <span class="mono-num font-semibold">22.239998...</span> · 反推 175.5/68.5
+            </button>
+          </div>
+        </div>
+
+        <!-- Match Strategy -->
+        <div class="mt-4 pt-3.5 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-700">小数匹配策略</span>
+            <span id="matchIntervalLabel" class="text-[11px] mono-num text-slate-500"></span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl" role="group" aria-label="匹配策略">
+            <button type="button" data-match-mode="smart" class="match-mode-btn text-xs font-medium py-1.5 px-2 rounded-lg bg-white text-indigo-700 shadow-sm transition">
+              四舍五入智能
+            </button>
+            <button type="button" data-match-mode="exact" class="match-mode-btn text-xs font-medium py-1.5 px-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              严格精确 (Δ=0)
+            </button>
+            <button type="button" data-match-mode="trunc" class="match-mode-btn text-xs font-medium py-1.5 px-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              兼容截断尾数
+            </button>
+          </div>
+          <p id="matchModeDesc" class="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+            输入小数时匹配所有四舍五入到该位数的组合（精确相等解置顶高亮）；输入整数或分数时自动按绝对精确值匹配。
+          </p>
+        </div>
+      </div>
+
+      <!-- Card 2: Decimal Precision Selection (Integer vs 1 Decimal Place) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600"></i>
+            身高与体重精度（整数 / 一位小数）
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-prec-mode="int" class="prec-btn text-left p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/50 transition">
+            <div class="text-xs font-bold text-indigo-950">均为整数</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 mono-num">身高 1 cm · 体重 1 kg</div>
+          </button>
+          <button type="button" data-prec-mode="dec1" class="prec-btn text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white transition">
+            <div class="text-xs font-bold text-slate-800">均允许一位小数</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 mono-num">身高 0.1 cm · 体重 0.1 kg</div>
+          </button>
+          <button type="button" data-prec-mode="w_dec1" class="prec-btn text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white transition">
+            <div class="text-xs font-bold text-slate-800">仅体重一位小数</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 mono-num">身高 1 cm · 体重 0.1 kg</div>
+          </button>
+          <button type="button" data-prec-mode="h_dec1" class="prec-btn text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white transition">
+            <div class="text-xs font-bold text-slate-800">仅身高一位小数</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 mono-num">身高 0.1 cm · 体重 1 kg</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Card 3: Height & Weight Range Selector -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="ruler" class="w-4 h-4 text-indigo-600"></i>
+            身高与体重搜索范围
+          </h2>
+          <div class="flex flex-wrap gap-1">
+            <button type="button" data-range-preset="adult" class="range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 transition">常见成人</button>
+            <button type="button" data-range-preset="all_human" class="range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent transition">全年龄人类</button>
+            <button type="button" data-range-preset="youth" class="range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent transition">儿童青少年</button>
+            <button type="button" data-range-preset="wide" class="range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent transition">超宽数论</button>
+          </div>
+        </div>
+
+        <div class="space-y-3.5">
+          <!-- Height Range -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-medium text-slate-700">身高范围 (cm)</span>
+              <span id="heightRangeSummary" class="mono-num text-slate-500">140 cm ~ 210 cm</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">最小</span>
+                <input id="minHeightInput" type="number" step="0.1" min="0.1" max="100000" value="140" class="w-full pl-11 pr-8 py-2 text-sm mono-num rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">cm</span>
+              </div>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">最大</span>
+                <input id="maxHeightInput" type="number" step="0.1" min="0.1" max="100000" value="210" class="w-full pl-11 pr-8 py-2 text-sm mono-num rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">cm</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Weight Range -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-medium text-slate-700">体重范围 (kg)</span>
+              <span id="weightRangeSummary" class="mono-num text-slate-500">35 kg ~ 150 kg</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">最小</span>
+                <input id="minWeightInput" type="number" step="0.1" min="0.1" max="100000000" value="35" class="w-full pl-11 pr-8 py-2 text-sm mono-num rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">kg</span>
+              </div>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">最大</span>
+                <input id="maxWeightInput" type="number" step="0.1" min="0.1" max="100000000" value="150" class="w-full pl-11 pr-8 py-2 text-sm mono-num rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">kg</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Auto-Link Bounds Toggle -->
+          <div class="pt-2.5 border-t border-slate-100">
+            <label for="autoLinkBoundsCheckbox" class="flex items-start gap-2 cursor-pointer select-none">
+              <input id="autoLinkBoundsCheckbox" type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+              <span class="text-xs text-slate-600 leading-snug">
+                <strong class="text-slate-800">身高 ↔ 体重界限自动联动适配</strong>
+                <span class="block text-[11px] text-slate-500 mt-0.5">当修改身高或体重超出另一项原界限时，自动扩展关联轴与图表视野，避免解被截断漏显</span>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Results Column -->
+    <section class="lg:col-span-7 flex flex-col gap-5">
+      <!-- Number Theory Breakdown & Summary Metrics -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="sigma" class="w-4 h-4 text-indigo-600"></i>
+            数论解析与通解结构
+          </h2>
+          <span id="calcTimeBadge" class="text-[11px] mono-num text-slate-400">耗时 &lt; 1 ms</span>
+        </div>
+
+        <!-- Validation Error Banner -->
+        <div id="errorBanner" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-700"></div>
+
+        <!-- Stats Cards -->
+        <div id="statsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+          <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3">
+            <div class="text-[11px] font-medium text-indigo-600">范围内总解数</div>
+            <div id="statTotalCount" class="text-xl font-bold text-indigo-950 mono-num mt-0.5">1</div>
+            <div id="statSubNote" class="text-[11px] text-indigo-700/80 mt-0.5">全部已完整列出</div>
+          </div>
+          <div class="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3">
+            <div class="text-[11px] font-medium text-emerald-700">纯整数解 / 含小数解</div>
+            <div id="statIntVsDec" class="text-base font-bold text-emerald-950 mono-num mt-1">1 / 0</div>
+            <div id="statExactCountNote" class="text-[11px] text-emerald-700/80 mt-0.5">绝对精确解: 0</div>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3 sm:col-span-2">
+            <div class="text-[11px] font-medium text-slate-500">当前精度下的数论最小正基解 (k = 1)</div>
+            <div id="statBaseSolution" class="text-sm font-bold text-slate-900 mono-num mt-1 truncate">H₀ = 175 cm, W₀ = 68 kg</div>
+            <div id="statGeneralFormula" class="text-[11px] text-slate-500 mono-num mt-0.5 truncate">通解: H = 175k cm, W = 68k² kg</div>
+          </div>
+        </div>
+
+        <!-- Detailed Number Theory Explanation Box -->
+        <div id="theoryDetailBox" class="rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
+        </div>
+
+        <!-- Smart Fallback Suggestion Banner (e.g., if 0 in integer mode or 0 in round mode) -->
+        <div id="fallbackSuggestionBanner" class="hidden mt-3 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span id="fallbackSuggestionText"></span>
+          <button id="fallbackActionBtn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs transition shrink-0"></button>
+        </div>
+      </div>
+
+      <!-- Scatter Chart Card -->
+      <div id="chartCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="scatter-chart" class="w-4 h-4 text-indigo-600"></i>
+            解集在 BMI 抛物线上的分布
+          </h3>
+          <div class="flex items-center gap-2">
+            <span id="chartSpanReadout" class="text-[11px] mono-num text-slate-400"></span>
+            <button id="chartFitModeBtn" type="button" class="text-[11px] font-medium px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition">
+              视野：自动包络全部解
+            </button>
+          </div>
+        </div>
+        <div class="relative h-56 w-full">
+          <canvas id="solutionsChart"></canvas>
+        </div>
+      </div>
+
+      <!-- All Possible Values Table Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+        <div class="p-4 sm:px-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+              <i data-lucide="list-checks" class="w-4 h-4 text-indigo-600"></i>
+              所有可能身高与体重组合
+            </h3>
+            <span id="tableCountPill" class="text-xs font-semibold mono-num px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">1 组</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Sub-filter when 1-decimal mode is enabled -->
+            <select id="resultFilterSelect" aria-label="筛选结果类型" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">全部可能值</option>
+              <option value="int_only">仅看纯整数解</option>
+              <option value="dec_only">仅看含一位小数解</option>
+              <option value="exact_only">仅看绝对精确解 (Δ=0)</option>
+            </select>
+
+            <select id="resultSortSelect" aria-label="排序方式" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="height_asc">身高从低到高</option>
+              <option value="height_desc">身高从高到低</option>
+              <option value="error_asc">误差 |Δ| 从小到大</option>
+            </select>
+
+            <button id="copyAllBtn" type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <span>复制全部</span>
+            </button>
+
+            <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>导出 CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Results Table -->
+        <div class="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th class="py-2.5 px-4">#</th>
+                <th class="py-2.5 px-4">身高 (cm / m)</th>
+                <th class="py-2.5 px-4">体重 (kg)</th>
+                <th class="py-2.5 px-4">类型 / 倍数</th>
+                <th class="py-2.5 px-4">验算精确 BMI</th>
+                <th class="py-2.5 px-4 text-right">与输入误差 Δ</th>
+              </tr>
+            </thead>
+            <tbody id="resultsTableBody" class="divide-y divide-slate-100 text-xs sm:text-sm">
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Show All Bar when > initial batch -->
+        <div id="loadMoreBar" class="hidden p-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <span id="loadMoreInfo"></span>
+          <div class="flex items-center gap-2">
+            <button id="loadNextChunkBtn" type="button" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-medium text-slate-700 transition">
+              再显示 1000 组
+            </button>
+            <button id="showAllRemainingBtn" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 font-medium text-white transition">
+              一次性展开全部结果
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- Application State ---
+      const state = {
+        bmiRaw: '22.20408163265306',
+        matchMode: 'smart',     // 'smart' | 'exact' | 'trunc'
+        precMode: 'int',        // 'int' | 'dec1' | 'w_dec1' | 'h_dec1'
+        minHeight: 140,
+        maxHeight: 210,
+        minWeight: 35,
+        maxWeight: 150,
+        filterType: 'all',      // 'all' | 'int_only' | 'dec_only' | 'exact_only'
+        sortBy: 'height_asc',   // 'height_asc' | 'height_desc' | 'error_asc'
+        renderLimit: 1500,
+        autoLinkBounds: true,
+        lastEditedAxis: 'height', // 'height' | 'weight'
+        chartFitMode: 'auto',     // 'auto' | 'full_box'
+        highlightedPoint: null,   // { hTenths, wTenths } when generated from forward helper
+        lastEffBounds: null,
+        allSolutions: [],
+        filteredSolutions: [],
+        exactCountTotal: 0,
+        fallbackAction: null
+      };
+
+      let chartInstance = null;
+
+      // --- BigInt Number Theory Helpers ---
+      function bigGcd(a, b) {
+        a = a < 0n ? -a : a;
+        b = b < 0n ? -b : b;
+        while (b !== 0n) {
+          const t = a % b;
+          a = b;
+          b = t;
+        }
+        return a;
+      }
+
+      function bigIsqrt(n) {
+        if (n < 0n) return 0n;
+        if (n < 2n) return n;
+        let x0 = n;
+        let x1 = (x0 + 1n) >> 1n;
+        while (x1 < x0) {
+          x0 = x1;
+          x1 = (x0 + n / x0) >> 1n;
+        }
+        return x0;
+      }
+
+      function ceilDivPos(num, den) {
+        // For num >= 0n, den > 0n
+        if (num <= 0n) return 0n;
+        return (num + den - 1n) / den;
+      }
+
+      // Factor q = a * b^2 where a is square-free (exact for 2, 5 and primes <= 200,000 + perfect square check)
+      function decomposeSquarePart(q) {
+        let rem = q;
+        let a = 1n;
+        let b = 1n;
+
+        const extractPrime = (p) => {
+          let count = 0n;
+          while (rem % p === 0n) {
+            rem /= p;
+            count++;
+          }
+          if (count > 0n) {
+            const pairs = count / 2n;
+            if (pairs > 0n) b *= (p ** pairs);
+            if (count % 2n === 1n) a *= p;
+          }
+        };
+
+        extractPrime(2n);
+        extractPrime(3n);
+        extractPrime(5n);
+
+        let d = 7n;
+        const limit = 200000n;
+        while (rem > 1n && d <= limit && d * d <= rem) {
+          extractPrime(d);
+          d += 2n;
+          if (d % 3n === 0n || d % 5n === 0n) continue;
+        }
+
+        if (rem > 1n) {
+          const root = bigIsqrt(rem);
+          if (root * root === rem) {
+            b *= root;
+            rem = 1n;
+          } else {
+            a *= rem;
+          }
+        }
+        return { a, b, exact: rem <= limit * limit };
+      }
+
+      // Format positive or signed BigInt rational num/den to fixed decimal string with half-up rounding
+      function formatBigRational(num, den, digits) {
+        if (den === 0n) return '—';
+        const neg = (num < 0n) !== (den < 0n);
+        const a = num < 0n ? -num : num;
+        const b = den < 0n ? -den : den;
+        const scale = 10n ** BigInt(digits);
+        const scaled = (2n * a * scale + b) / (2n * b);
+        const intPart = scaled / scale;
+        if (digits <= 0) return (neg ? '-' : '') + intPart.toString();
+        const fracPart = (scaled % scale).toString().padStart(digits, '0');
+        return (neg ? '-' : '') + intPart.toString() + '.' + fracPart;
+      }
+
+      // Parse user's BMI string into exact BigInt rational + metadata
+      function parseBmiInput(raw) {
+        const cleaned = (raw || '').trim().replace(/，/g, '.').replace(/\s+/g, '');
+        if (!cleaned) {
+          return { ok: false, error: '请输入目标 BMI 数值（例如 22.20408163、25、200/9 或 22.(2)）。' };
+        }
+
+        // 1. Fraction P/Q (also allow decimal/integer numerator like 22.5/1)
+        const fracMatch = cleaned.match(/^(\d+)\/(\d+)$/);
+        if (fracMatch) {
+          const P = BigInt(fracMatch[1]);
+          const Q = BigInt(fracMatch[2]);
+          if (Q === 0n || P === 0n) {
+            return { ok: false, error: '分数的分子与分母均须为大于 0 的正整数。' };
+          }
+          const g = bigGcd(P, Q);
+          return {
+            ok: true,
+            kind: 'fraction',
+            P: P / g,
+            Q: Q / g,
+            decimals: 0,
+            scaledInt: null,
+            approxNum: Number(P / g) / Number(Q / g),
+            displayInput: `${(P / g).toString()}/${(Q / g).toString()}`
+          };
+        }
+
+        // 2. Repeating decimal like 22.(2) or 19.75(308)
+        const repMatch = cleaned.match(/^(\d+)\.(\d*)\((\d+)\)$/);
+        if (repMatch) {
+          const intStr = repMatch[1];
+          const nonRep = repMatch[2];
+          const rep = repMatch[3];
+          const aLen = BigInt(nonRep.length);
+          const rLen = BigInt(rep.length);
+          const fullNum = BigInt(intStr + nonRep + rep);
+          const baseNum = BigInt(intStr + nonRep);
+          const P = fullNum - baseNum;
+          const Q = (10n ** aLen) * ((10n ** rLen) - 1n);
+          if (P <= 0n) {
+            return { ok: false, error: '请输入大于 0 的有效循环小数。' };
+          }
+          const g = bigGcd(P, Q);
+          return {
+            ok: true,
+            kind: 'repeating',
+            P: P / g,
+            Q: Q / g,
+            decimals: 0,
+            scaledInt: null,
+            approxNum: Number(formatBigRational(P, Q, 12)),
+            displayInput: `${intStr}.${nonRep}(${rep})`
+          };
+        }
+
+        // 3. Standard integer or arbitrary-precision decimal (also strip trailing "..." if user pasted 22.222...)
+        const strippedDots = cleaned.replace(/\.{2,}$/, '');
+        const decMatch = strippedDots.match(/^(\d+)(?:\.(\d+))?$/);
+        if (decMatch) {
+          const intStr = decMatch[1];
+          const fracStr = decMatch[2] || '';
+          const d = fracStr.length;
+          const S = BigInt(intStr + fracStr);
+          if (S <= 0n) {
+            return { ok: false, error: 'BMI 数值必须大于 0。' };
+          }
+          const pow10 = 10n ** BigInt(d);
+          const g = bigGcd(S, pow10);
+          const P = S / g;
+          const Q = pow10 / g;
+          return {
+            ok: true,
+            kind: d === 0 ? 'integer' : 'decimal',
+            P,
+            Q,
+            decimals: d,
+            scaledInt: S,
+            pow10,
+            approxNum: Number(formatBigRational(P, Q, 12)),
+            displayInput: intStr + (d > 0 ? '.' + fracStr : '')
+          };
+        }
+
+        return {
+          ok: false,
+          error: '格式无法识别。请输入正整数（如 25）、多位数小数（如 22.20408163）、分数（如 1088/49）或括号循环小数（如 22.(2)）。'
+        };
+      }
+
+      // Compute solutions for given parameters
+      function solveBmi(parsed, precMode, matchMode, hMinCm, hMaxCm, wMinKg, wMaxKg) {
+        const allowHDec = (precMode === 'dec1' || precMode === 'h_dec1');
+        const allowWDec = (precMode === 'dec1' || precMode === 'w_dec1');
+
+        const hStep = allowHDec ? 1 : 10;   // in 0.1 cm units
+        const wStep = allowWDec ? 1n : 10n; // in 0.1 kg units
+
+        // Convert range bounds to integer 0.1 units (supports up to 100,000 cm and 100,000,000 kg)
+        let hMin = Math.max(1, Math.ceil(Math.round(hMinCm * 1000) / 100));
+        let hMax = Math.max(1, Math.floor(Math.round(hMaxCm * 1000) / 100));
+        if (hMin % hStep !== 0) {
+          hMin += (hStep - (hMin % hStep));
+        }
+
+        let wMin = BigInt(Math.max(1, Math.ceil(Math.round(wMinKg * 1000) / 100)));
+        let wMax = BigInt(Math.max(1, Math.floor(Math.round(wMaxKg * 1000) / 100)));
+
+        // Determine effective match strategy
+        // If input is fraction, repeating decimal, or pure integer in 'smart' mode -> exact match
+        let effectiveMode = matchMode;
+        if (parsed.kind === 'fraction' || parsed.kind === 'repeating') {
+          effectiveMode = 'exact';
+        } else if (parsed.kind === 'integer' && matchMode === 'smart') {
+          effectiveMode = 'exact';
+        }
+
+        const P = parsed.P;
+        const Q = parsed.Q;
+
+        // Number-theoretic base solution for exact rational P/Q under current precision mode:
+        // Multiplier M: (1cm,1kg)->10000; (1cm,0.1kg)->1000; (0.1cm,1kg)->1000000; (0.1cm,0.1kg)->100000
+        let M = 10000n;
+        if (!allowHDec && allowWDec) M = 1000n;
+        else if (allowHDec && !allowWDec) M = 1000000n;
+        else if (allowHDec && allowWDec) M = 100000n;
+
+        const gM = bigGcd(P, M * Q);
+        const pReduced = P / gM;
+        const qReduced = (M * Q) / gM;
+        const sq = decomposeSquarePart(qReduced);
+        const h0Units = sq.a * sq.b;         // in units of (allowHDec ? 0.1 cm : 1 cm)
+        const w0Units = pReduced * sq.a;     // in units of (allowWDec ? 0.1 kg : 1 kg)
+        const h0Tenths = allowHDec ? h0Units : h0Units * 10n;
+        const w0Tenths = allowWDec ? w0Units : w0Units * 10n;
+
+        const solutions = [];
+        let totalCount = 0;
+        let exactCount = 0;
+        let intPairCount = 0;
+        const MAX_COLLECT = 25000;
+
+        let rangeTruncated = false;
+        if (effectiveMode === 'exact') {
+          if (sq.exact && h0Tenths > 0n && w0Tenths > 0n) {
+            // Direct O(number of solutions) jump via number-theoretic k parameterization!
+            let kStart = ceilDivPos(BigInt(hMin), h0Tenths);
+            if (kStart < 1n) kStart = 1n;
+            const kFromWMin = bigIsqrt(ceilDivPos(wMin, w0Tenths));
+            if (kFromWMin > kStart) kStart = kFromWMin;
+
+            let kEnd = BigInt(hMax) / h0Tenths;
+            const kFromWMax = bigIsqrt(wMax / w0Tenths) + 1n;
+            if (kFromWMax < kEnd) kEnd = kFromWMax;
+
+            for (let k = kStart; k <= kEnd; k++) {
+              const hBig = k * h0Tenths;
+              const w = k * k * w0Tenths;
+              if (hBig >= BigInt(hMin) && hBig <= BigInt(hMax) && w >= wMin && w <= wMax) {
+                const h = Number(hBig);
+                if (h % hStep === 0 && (w % wStep === 0n)) {
+                  totalCount++;
+                  exactCount++;
+                  const isIntPair = (h % 10 === 0) && (w % 10n === 0n);
+                  if (isIntPair) intPairCount++;
+                  if (solutions.length < MAX_COLLECT) {
+                    solutions.push({
+                      hTenths: h,
+                      wTenths: Number(w),
+                      wBig: w,
+                      isExact: true,
+                      isIntPair,
+                      kVal: k,
+                      errAbsApprox: 0
+                    });
+                  }
+                }
+              }
+            }
+          } else {
+            // Fallback direct scan
+            const denom = 100000n * Q;
+            const maxScanH = Math.min(hMax, hMin + 500000 * hStep);
+            if (maxScanH < hMax) rangeTruncated = true;
+            for (let h = hMin; h <= maxScanH; h += hStep) {
+              const hBig = BigInt(h);
+              const num = P * hBig * hBig;
+              if (num % denom === 0n) {
+                const w = num / denom;
+                if (w >= wMin && w <= wMax && (w % wStep === 0n)) {
+                  totalCount++;
+                  exactCount++;
+                  const isIntPair = (h % 10 === 0) && (w % 10n === 0n);
+                  if (isIntPair) intPairCount++;
+                  if (solutions.length < MAX_COLLECT) {
+                    const kVal = (h0Tenths > 0n && hBig % h0Tenths === 0n) ? (hBig / h0Tenths) : null;
+                    solutions.push({
+                      hTenths: h,
+                      wTenths: Number(w),
+                      wBig: w,
+                      isExact: true,
+                      isIntPair,
+                      kVal,
+                      errAbsApprox: 0
+                    });
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          // Rounding or truncation interval match for decimal S / 10^d
+          const d = parsed.decimals;
+          const S = parsed.scaledInt;
+          const pow10 = parsed.pow10 || (10n ** BigInt(d));
+
+          // Half-up rounding: (2S - 1)/(2*10^d) <= 100000*w / h^2 < (2S + 1)/(2*10^d)
+          // Truncation-inclusive: (2S - 1)/(2*10^d) <= 100000*w / h^2 < (2S + 2)/(2*10^d)
+          const lowFactor = 2n * S - 1n;
+          const highFactor = effectiveMode === 'trunc' ? (2n * S + 2n) : (2n * S + 1n);
+          const denomScale = 200000n * pow10;
+          const exactTargetDenom = 100000n * Q;
+
+          const maxApproxH = Math.min(hMax, hMin + 500000 * hStep);
+          if (maxApproxH < hMax) rangeTruncated = true;
+          for (let h = hMin; h <= maxApproxH; h += hStep) {
+            const hBig = BigInt(h);
+            const h2 = hBig * hBig;
+
+            let wLow = lowFactor <= 0n ? 1n : ceilDivPos(lowFactor * h2, denomScale);
+            let wHigh = (highFactor * h2 - 1n) / denomScale;
+
+            if (wLow < wMin) wLow = wMin;
+            if (wHigh > wMax) wHigh = wMax;
+
+            if (wStep === 10n) {
+              const rem = wLow % 10n;
+              if (rem !== 0n) wLow += (10n - rem);
+            }
+
+            if (wLow <= wHigh) {
+              const countHere = Number((wHigh - wLow) / wStep) + 1;
+              totalCount += countHere;
+
+              for (let w = wLow; w <= wHigh; w += wStep) {
+                const isExact = (100000n * w * Q === P * h2);
+                if (isExact) exactCount++;
+                const isIntPair = (h % 10 === 0) && (w % 10n === 0n);
+                if (isIntPair) intPairCount++;
+
+                if (solutions.length < MAX_COLLECT) {
+                  // Error delta = 100000*w/h^2 - P/Q = (100000*w*Q - P*h^2) / (h^2 * Q)
+                  const diffNum = 100000n * w * Q - P * h2;
+                  const diffDen = h2 * Q;
+                  const errFloat = isExact ? 0 : Math.abs(Number(formatBigRational(diffNum, diffDen, Math.min(20, d + 6))));
+                  const kVal = (isExact && h0Tenths > 0n && hBig % h0Tenths === 0n) ? (hBig / h0Tenths) : null;
+
+                  solutions.push({
+                    hTenths: h,
+                    wTenths: Number(w),
+                    wBig: w,
+                    isExact,
+                    isIntPair,
+                    kVal,
+                    diffNum,
+                    diffDen,
+                    errAbsApprox: errFloat
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        return {
+          effectiveMode,
+          rangeTruncated,
+          solutions,
+          totalCount,
+          exactCount,
+          intPairCount,
+          decPairCount: totalCount - intPairCount,
+          theory: {
+            M,
+            pReduced,
+            qReduced,
+            a: sq.a,
+            b: sq.b,
+            h0Tenths,
+            w0Tenths,
+            allowHDec,
+            allowWDec
+          }
+        };
+      }
+
+      // Format 0.1-unit BigInt or Number cleanly (e.g. 1750 -> "175" or "175.0")
+      function formatTenthsBig(valBig, forceDecimal) {
+        const s = valBig.toString();
+        if (s.length === 1) {
+          return (s === '0' && !forceDecimal) ? '0' : `0.${s}`;
+        }
+        const intPart = s.slice(0, -1);
+        const decDigit = s.slice(-1);
+        if (decDigit === '0' && !forceDecimal) return intPart;
+        return `${intPart}.${decDigit}`;
+      }
+
+      function formatTenthsNum(valNum, showTrailingZero) {
+        const intPart = Math.floor(valNum / 10);
+        const dec = valNum % 10;
+        if (dec === 0 && !showTrailingZero) return `${intPart}`;
+        return `${intPart}.${dec}`;
+      }
+
+      function showToast(msg, type) {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+        const el = document.createElement('div');
+        const bg = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+        el.className = `${bg} text-white text-xs font-medium px-3.5 py-2.5 rounded-xl shadow-lg pointer-events-auto transition-opacity duration-300`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 2400);
+      }
+
+      function updateCategoryBadge(bmiVal) {
+        const badge = document.getElementById('bmiCategoryBadge');
+        if (!badge || !Number.isFinite(bmiVal) || bmiVal <= 0) {
+          badge.textContent = '待输入';
+          badge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+          return;
+        }
+        if (bmiVal < 18.5) {
+          badge.textContent = '偏瘦 (< 18.5)';
+          badge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200';
+        } else if (bmiVal < 24) {
+          badge.textContent = '正常体型 (18.5 ~ 23.9)';
+          badge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        } else if (bmiVal < 28) {
+          badge.textContent = '超重区间 (24.0 ~ 27.9)';
+          badge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200';
+        } else {
+          badge.textContent = '肥胖区间 (≥ 28.0)';
+          badge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200';
+        }
+      }
+
+      // Highlight matching prefix digits between exact BMI string and input decimal string
+      function formatHighlightedBmi(exactStr, targetCompareStr, isExact) {
+        if (isExact) {
+          return `<span class="text-emerald-700 font-semibold">${exactStr}</span>`;
+        }
+        if (!targetCompareStr || !targetCompareStr.includes('.')) {
+          return `<span>${exactStr}</span>`;
+        }
+        let matchLen = 0;
+        const lim = Math.min(exactStr.length, targetCompareStr.length);
+        while (matchLen < lim && exactStr[matchLen] === targetCompareStr[matchLen]) {
+          matchLen++;
+        }
+        const matched = exactStr.slice(0, matchLen);
+        const rest = exactStr.slice(matchLen);
+        return `<span class="text-indigo-700 font-semibold">${matched}</span><span class="text-slate-400">${rest}</span>`;
+      }
+
+      function renderChart(parsed, solutions, hMin, hMax, wMin, wMax) {
+        const chartCard = document.getElementById('chartCard');
+        const canvas = document.getElementById('solutionsChart');
+        const spanReadout = document.getElementById('chartSpanReadout');
+        if (!canvas || typeof Chart === 'undefined') {
+          if (chartCard) chartCard.classList.add('hidden');
+          return;
+        }
+        chartCard.classList.remove('hidden');
+
+        // Determine actual solution bounds so ZERO points are ever outside the chart axes
+        let minSolH = Infinity, maxSolH = -Infinity;
+        let minSolW = Infinity, maxSolW = -Infinity;
+        for (let i = 0; i < solutions.length; i++) {
+          const hCm = solutions[i].hTenths / 10;
+          const wKg = solutions[i].wTenths / 10;
+          if (hCm < minSolH) minSolH = hCm;
+          if (hCm > maxSolH) maxSolH = hCm;
+          if (wKg < minSolW) minSolW = wKg;
+          if (wKg > maxSolW) maxSolW = wKg;
+        }
+
+        let plotHLo = Math.min(hMin, hMax);
+        let plotHHi = Math.max(plotHLo + 1, Math.max(hMin, hMax));
+
+        if (solutions.length > 0) {
+          // Ensure chart range ALWAYS encompasses every solution
+          plotHLo = Math.min(plotHLo, minSolH);
+          plotHHi = Math.max(plotHHi, maxSolH);
+
+          // In 'auto' fit mode, if user chose a huge search box (e.g. 1~5000cm) while solutions live in a narrow band,
+          // focus smoothly around the actual solutions so points aren't squashed into 1 pixel
+          const solSpanH = Math.max(20, maxSolH - minSolH);
+          if (state.chartFitMode === 'auto' && (plotHHi - plotHLo) > solSpanH * 3.5) {
+            plotHLo = Math.max(0.5, minSolH - solSpanH * 0.35);
+            plotHHi = maxSolH + solSpanH * 0.35;
+          }
+        }
+
+        const padH = Math.max(2, (plotHHi - plotHLo) * 0.05);
+        const axisXMin = Math.max(0, Number((plotHLo - padH).toFixed(1)));
+        const axisXMax = Number((plotHHi + padH).toFixed(1));
+
+        // Sample parabolic curve W = B * (H/100)^2 across [plotHLo, plotHHi]
+        const curvePoints = [];
+        const steps = 60;
+        let curveMinW = Infinity, curveMaxW = -Infinity;
+        for (let i = 0; i <= steps; i++) {
+          const hCm = plotHLo + ((plotHHi - plotHLo) * i) / steps;
+          const wKg = parsed.approxNum * (hCm / 100) * (hCm / 100);
+          if (wKg < curveMinW) curveMinW = wKg;
+          if (wKg > curveMaxW) curveMaxW = wKg;
+          curvePoints.push({ x: Number(hCm.toFixed(2)), y: Number(wKg.toFixed(2)) });
+        }
+
+        let plotWLo = curveMinW;
+        let plotWHi = curveMaxW;
+        if (solutions.length > 0) {
+          plotWLo = Math.min(plotWLo, minSolW);
+          plotWHi = Math.max(plotWHi, maxSolW);
+        }
+        if (state.chartFitMode === 'full_box') {
+          plotWLo = Math.min(plotWLo, wMin);
+          plotWHi = Math.max(plotWHi, wMax);
+        }
+        const padW = Math.max(1, (plotWHi - plotWLo) * 0.08);
+        const axisYMin = Math.max(0, Number((plotWLo - padW).toFixed(1)));
+        const axisYMax = Number((plotWHi + padW).toFixed(1));
+
+        if (spanReadout) {
+          spanReadout.textContent = `X: ${axisXMin}~${axisXMax}cm · Y: ${axisYMin}~${axisYMax}kg`;
+        }
+
+        // Keep ALL exact solutions and boundary endpoints; downsample dense approximate points if > 600
+        const sampleLimit = 600;
+        const stepIdx = solutions.length > sampleLimit ? Math.ceil(solutions.length / sampleLimit) : 1;
+        const exactPts = [];
+        const approxPts = [];
+        const highlightPts = [];
+
+        for (let i = 0; i < solutions.length; i++) {
+          const s = solutions[i];
+          const isBoundary = (i === 0 || i === solutions.length - 1);
+          const isHighlighted = state.highlightedPoint &&
+            s.hTenths === state.highlightedPoint.hTenths &&
+            s.wTenths === state.highlightedPoint.wTenths;
+
+          if (!s.isExact && !isBoundary && !isHighlighted && (i % stepIdx !== 0)) {
+            continue;
+          }
+
+          const pt = { x: s.hTenths / 10, y: s.wTenths / 10 };
+          if (isHighlighted) {
+            highlightPts.push(pt);
+          }
+          if (s.isExact) exactPts.push(pt);
+          else approxPts.push(pt);
+        }
+
+        if (chartInstance) {
+          chartInstance.destroy();
+        }
+
+        const datasets = [
+          {
+            label: '绝对精确解 (Δ=0)',
+            data: exactPts,
+            backgroundColor: '#059669',
+            borderColor: '#ffffff',
+            borderWidth: 1.5,
+            pointRadius: 5.5,
+            pointHoverRadius: 8,
+            clip: false,
+            order: 2
+          },
+          {
+            label: '小数位数吻合解',
+            data: approxPts,
+            backgroundColor: '#4f46e5',
+            borderColor: '#ffffff',
+            borderWidth: 1,
+            pointRadius: 4.5,
+            pointHoverRadius: 7,
+            clip: false,
+            order: 3
+          },
+          {
+            label: 'BMI 等值抛物线',
+            type: 'line',
+            data: curvePoints,
+            borderColor: '#cbd5e1',
+            borderWidth: 2,
+            borderDash: [5, 4],
+            pointRadius: 0,
+            fill: false,
+            tension: 0.2,
+            order: 4
+          }
+        ];
+
+        if (highlightPts.length > 0) {
+          datasets.unshift({
+            label: '当前测试输入点',
+            data: highlightPts,
+            backgroundColor: '#f59e0b',
+            borderColor: '#78350f',
+            borderWidth: 2,
+            pointRadius: 7.5,
+            pointHoverRadius: 9.5,
+            clip: false,
+            order: 1
+          });
+        }
+
+        chartInstance = new Chart(canvas.getContext('2d'), {
+          type: 'scatter',
+          data: { datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { mode: 'nearest', intersect: true },
+            plugins: {
+              legend: {
+                display: true,
+                position: 'top',
+                labels: { boxWidth: 10, usePointStyle: true, font: { size: 11 } }
+              },
+              tooltip: {
+                callbacks: {
+                  label: function (ctx) {
+                    if (ctx.dataset.type === 'line') {
+                      return `理论曲线: ${ctx.parsed.x} cm, ${ctx.parsed.y} kg`;
+                    }
+                    return `${ctx.dataset.label}: 身高 ${ctx.parsed.x} cm, 体重 ${ctx.parsed.y} kg`;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                min: axisXMin,
+                max: axisXMax,
+                title: { display: true, text: '身高 (cm)', font: { size: 11 } },
+                ticks: { font: { size: 11 } },
+                grid: { color: '#f1f5f9' }
+              },
+              y: {
+                min: axisYMin,
+                max: axisYMax,
+                title: { display: true, text: '体重 (kg)', font: { size: 11 } },
+                ticks: { font: { size: 11 } },
+                grid: { color: '#f1f5f9' }
+              }
+            }
+          }
+        });
+      }
+
+      function applyFilterAndSort(parsed) {
+        let arr = state.allSolutions.slice();
+
+        if (state.filterType === 'int_only') {
+          arr = arr.filter(s => s.isIntPair);
+        } else if (state.filterType === 'dec_only') {
+          arr = arr.filter(s => !s.isIntPair);
+        } else if (state.filterType === 'exact_only') {
+          arr = arr.filter(s => s.isExact);
+        }
+
+        if (state.sortBy === 'height_asc') {
+          arr.sort((a, b) => (a.hTenths - b.hTenths) || (a.wTenths - b.wTenths));
+        } else if (state.sortBy === 'height_desc') {
+          arr.sort((a, b) => (b.hTenths - a.hTenths) || (b.wTenths - a.wTenths));
+        } else if (state.sortBy === 'error_asc') {
+          arr.sort((a, b) => {
+            if (a.isExact !== b.isExact) return a.isExact ? -1 : 1;
+            return (a.errAbsApprox - b.errAbsApprox) || (a.hTenths - b.hTenths);
+          });
+        }
+
+        state.filteredSolutions = arr;
+        renderTableRows(parsed);
+      }
+
+      function renderTableRows(parsed) {
+        const tbody = document.getElementById('resultsTableBody');
+        const pill = document.getElementById('tableCountPill');
+        const loadMoreBar = document.getElementById('loadMoreBar');
+        const loadMoreInfo = document.getElementById('loadMoreInfo');
+
+        const list = state.filteredSolutions;
+        const allowHDec = (state.precMode === 'dec1' || state.precMode === 'h_dec1');
+        const allowWDec = (state.precMode === 'dec1' || state.precMode === 'w_dec1');
+        pill.textContent = `${list.length} 组`;
+
+        if (list.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="py-10 px-4 text-center text-slate-500 text-xs leading-relaxed">
+                当前筛选与范围条件下没有匹配的 (身高, 体重) 组合。<br>
+                可尝试开启<strong>「均允许一位小数」</strong>、放宽身高体重搜索范围，或调整小数匹配策略。
+              </td>
+            </tr>
+          `;
+          loadMoreBar.classList.add('hidden');
+          return;
+        }
+
+        const displayDigits = Math.max(10, Math.min(28, (parsed.decimals || 8) + 4));
+        const targetCompareStr = (parsed.kind === 'decimal' || parsed.kind === 'integer') ? parsed.displayInput : '';
+        const visibleCount = Math.min(list.length, state.renderLimit);
+
+        const rows = new Array(visibleCount);
+        for (let i = 0; i < visibleCount; i++) {
+          const item = list[i];
+          const hStr = formatTenthsNum(item.hTenths, allowHDec && (item.hTenths % 10 !== 0));
+          const hMeters = (item.hTenths / 1000).toFixed(item.hTenths % 10 === 0 ? 2 : 3);
+          const wStr = formatTenthsNum(item.wTenths, allowWDec && (item.wTenths % 10 !== 0));
+
+          const hBig = BigInt(item.hTenths);
+          const exactBmiStr = formatBigRational(100000n * item.wBig, hBig * hBig, displayDigits);
+          const highlightedBmi = formatHighlightedBmi(exactBmiStr, targetCompareStr, item.isExact);
+
+          let badgeHtml = '';
+          if (item.isExact) {
+            const kTag = item.kVal !== null ? ` · k=${item.kVal.toString()}` : '';
+            badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 mono-num">精确解 Δ=0${kTag}</span>`;
+          } else if (item.isIntPair) {
+            badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">纯整数</span>`;
+          } else {
+            badgeHtml = `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">一位小数</span>`;
+          }
+
+          let errStr = '0 (完全相等)';
+          if (!item.isExact && item.diffNum !== undefined) {
+            const sign = item.diffNum > 0n ? '+' : '';
+            errStr = sign + formatBigRational(item.diffNum, item.diffDen, Math.min(14, Math.max(6, (parsed.decimals || 4) + 3)));
+          }
+
+          const rowBg = item.isExact ? 'bg-emerald-50/30 hover:bg-emerald-50/70' : 'hover:bg-slate-50';
+
+          rows[i] = `
+            <tr class="${rowBg} transition-colors">
+              <td class="py-2.5 px-4 mono-num text-xs text-slate-400">${i + 1}</td>
+              <td class="py-2.5 px-4 mono-num">
+                <span class="font-bold text-slate-900">${hStr} cm</span>
+                <span class="text-xs text-slate-400 ml-1">(${hMeters} m)</span>
+              </td>
+              <td class="py-2.5 px-4 mono-num font-bold text-slate-900">${wStr} kg</td>
+              <td class="py-2.5 px-4">${badgeHtml}</td>
+              <td class="py-2.5 px-4 mono-num text-xs">${highlightedBmi}</td>
+              <td class="py-2.5 px-4 mono-num text-xs text-right ${item.isExact ? 'text-emerald-700 font-semibold' : 'text-slate-500'}">${errStr}</td>
+            </tr>
+          `;
+        }
+
+        tbody.innerHTML = rows.join('');
+
+        if (list.length > visibleCount) {
+          loadMoreBar.classList.remove('hidden');
+          loadMoreInfo.textContent = `已显示前 ${visibleCount} 组（共 ${list.length} 组可能值）`;
+        } else {
+          loadMoreBar.classList.add('hidden');
+        }
+      }
+
+      // Main Recalculate Pipeline
+      function recalculate() {
+        const t0 = performance.now();
+
+        const errorBanner = document.getElementById('errorBanner');
+        const statsGrid = document.getElementById('statsGrid');
+        const theoryBox = document.getElementById('theoryDetailBox');
+        const fallbackBanner = document.getElementById('fallbackSuggestionBanner');
+        const parseHint = document.getElementById('bmiParseHint');
+        const intervalLabel = document.getElementById('matchIntervalLabel');
+
+        let hMin = parseFloat(document.getElementById('minHeightInput').value);
+        let hMax = parseFloat(document.getElementById('maxHeightInput').value);
+        let wMin = parseFloat(document.getElementById('minWeightInput').value);
+        let wMax = parseFloat(document.getElementById('maxWeightInput').value);
+
+        if (!Number.isFinite(hMin) || hMin <= 0) hMin = 140;
+        if (!Number.isFinite(hMax) || hMax <= 0) hMax = 210;
+        if (!Number.isFinite(wMin) || wMin <= 0) wMin = 35;
+        if (!Number.isFinite(wMax) || wMax <= 0) wMax = 150;
+
+        let effHMin = Math.max(0.1, Math.min(hMin, hMax));
+        let effHMax = Math.min(100000, Math.max(hMin, hMax));
+        let effWMin = Math.max(0.1, Math.min(wMin, wMax));
+        let effWMax = Math.min(100000000, Math.max(wMin, wMax));
+
+        const parsed = parseBmiInput(state.bmiRaw);
+        if (!parsed.ok) {
+          document.getElementById('heightRangeSummary').textContent = `${effHMin} cm ~ ${effHMax} cm`;
+          document.getElementById('weightRangeSummary').textContent = `${effWMin} kg ~ ${effWMax} kg`;
+          errorBanner.textContent = parsed.error;
+          errorBanner.classList.remove('hidden');
+          statsGrid.classList.add('hidden');
+          theoryBox.classList.add('hidden');
+          fallbackBanner.classList.add('hidden');
+          updateCategoryBadge(NaN);
+          state.allSolutions = [];
+          state.filteredSolutions = [];
+          renderTableRows({ decimals: 4, kind: 'invalid' });
+          return;
+        }
+
+        // Auto-expand linked partner axis so solutions exceeding the old chart limit are NEVER cut off
+        let hAutoExpanded = false;
+        let wAutoExpanded = false;
+        if (state.autoLinkBounds && parsed.approxNum > 0) {
+          const B = parsed.approxNum;
+          // Allow generous margin for 0-or-1-decimal rounding tolerance
+          const bLow = Math.max(0.01, B - 0.6);
+          const bHigh = B + 0.6;
+          if (state.lastEditedAxis === 'weight') {
+            // Ensure height bounds cover the curve across [effWMin, effWMax]
+            const neededHMin = Math.max(0.1, Math.floor(100 * Math.sqrt(effWMin / bHigh) * 0.96 * 10) / 10);
+            const neededHMax = Math.min(100000, Math.ceil(100 * Math.sqrt(effWMax / bLow) * 1.04));
+            if (neededHMin < effHMin) { effHMin = neededHMin; hAutoExpanded = true; }
+            if (neededHMax > effHMax) { effHMax = neededHMax; hAutoExpanded = true; }
+          } else {
+            // Ensure weight bounds cover the curve across [effHMin, effHMax]
+            const neededWMin = Math.max(0.1, Math.floor(bLow * (effHMin / 100) * (effHMin / 100) * 0.95 * 10) / 10);
+            const neededWMax = Math.min(100000000, Math.ceil(bHigh * (effHMax / 100) * (effHMax / 100) * 1.05 + 1));
+            if (neededWMin < effWMin) { effWMin = neededWMin; wAutoExpanded = true; }
+            if (neededWMax > effWMax) { effWMax = neededWMax; wAutoExpanded = true; }
+          }
+        }
+
+        state.lastEffBounds = { effHMin, effHMax, effWMin, effWMax, hAutoExpanded, wAutoExpanded };
+
+        document.getElementById('heightRangeSummary').textContent =
+          `${effHMin} cm ~ ${effHMax} cm` + (hAutoExpanded ? ' (已联动扩展)' : '');
+        document.getElementById('weightRangeSummary').textContent =
+          `${effWMin} kg ~ ${effWMax} kg` + (wAutoExpanded ? ' (已联动扩展)' : '');
+
+        errorBanner.classList.add('hidden');
+        statsGrid.classList.remove('hidden');
+        theoryBox.classList.remove('hidden');
+        updateCategoryBadge(parsed.approxNum);
+
+        // Update input parse hint
+        const fracPreview = parsed.Q.toString().length <= 18
+          ? `精确分数形式: <code class="mono-num bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">${parsed.P.toString()}/${parsed.Q.toString()}</code>`
+          : `已启用 BigInt 无损解析（共 ${parsed.decimals} 位小数，不丢失末尾精度）`;
+        parseHint.innerHTML = `<span>${parsed.kind === 'decimal' ? `识别到 <strong>${parsed.decimals}</strong> 位小数` : (parsed.kind === 'integer' ? '识别为整数 BMI' : '识别为精确有理数')} · ${fracPreview}</span>`;
+
+        const res = solveBmi(parsed, state.precMode, state.matchMode, effHMin, effHMax, effWMin, effWMax);
+        const elapsed = (performance.now() - t0).toFixed(1);
+        document.getElementById('calcTimeBadge').textContent = `耗时 ${elapsed} ms`;
+
+        // Update match interval readout
+        if (res.effectiveMode === 'exact') {
+          intervalLabel.textContent = '严格相等 Δ = 0';
+        } else if (res.effectiveMode === 'trunc') {
+          intervalLabel.textContent = `容差 [-0.5×10⁻${parsed.decimals}, +10⁻${parsed.decimals})`;
+        } else {
+          intervalLabel.textContent = `四舍五入 ±0.5×10⁻${parsed.decimals}`;
+        }
+
+        state.allSolutions = res.solutions;
+        state.exactCountTotal = res.exactCount;
+
+        // Stats Cards
+        document.getElementById('statTotalCount').textContent = res.totalCount.toLocaleString();
+        document.getElementById('statSubNote').textContent = res.totalCount > res.solutions.length
+          ? `已提取前 ${res.solutions.length.toLocaleString()} 组`
+          : (res.totalCount === 1 ? '范围内唯一锁定！' : '范围内全部已列出');
+
+        document.getElementById('statIntVsDec').textContent = `${res.intPairCount} / ${res.decPairCount}`;
+        document.getElementById('statExactCountNote').textContent = `绝对精确解 (Δ=0): ${res.exactCount}`;
+
+        const h0Str = formatTenthsBig(res.theory.h0Tenths, false);
+        const w0Str = formatTenthsBig(res.theory.w0Tenths, false);
+        const h0Huge = res.theory.h0Tenths.toString().length > 10;
+
+        if (h0Huge) {
+          document.getElementById('statBaseSolution').textContent = `H₀ 超过 10⁸ cm (有限小数截断值)`;
+          document.getElementById('statGeneralFormula').textContent = `提示: 多位近似小数通常由分数四舍五入而来`;
+        } else {
+          document.getElementById('statBaseSolution').textContent = `H₀ = ${h0Str} cm, W₀ = ${w0Str} kg`;
+          document.getElementById('statGeneralFormula').textContent = `通解: H = ${h0Str}·k cm, W = ${w0Str}·k² kg (k∈Z⁺)`;
+        }
+
+        // Number theory detail explanation
+        const unitDesc = (!res.theory.allowHDec && !res.theory.allowWDec)
+          ? '整数厘米与整数千克（换算因子 M = 10,000）'
+          : (res.theory.allowHDec && res.theory.allowWDec)
+            ? '0.1 厘米与 0.1 千克（换算因子 M = 100,000）'
+            : res.theory.allowWDec
+              ? '整数厘米与 0.1 千克（换算因子 M = 1,000）'
+              : '0.1 厘米与整数千克（换算因子 M = 1,000,000）';
+
+        if (!h0Huge) {
+          theoryBox.innerHTML = `在当前<strong>${unitDesc}</strong>精度下，将 <span class="mono-num">BMI / M</span> 约分后分母分解为 <span class="mono-num">q = a·b² = ${res.theory.a.toString()} × ${res.theory.b.toString()}²</span>，由此唯一确定最小基解 <strong class="mono-num text-slate-800">H₀ = ${h0Str} cm, W₀ = ${w0Str} kg</strong>。所有严格相等的有理数解均满足身高按 <span class="mono-num">k</span> 倍线性增长、体重按 <span class="mono-num">k²</span> 倍平方增长。`;
+        } else {
+          theoryBox.innerHTML = `当前输入为 <strong>${parsed.decimals} 位有限小数</strong>。若将其视为分母为 <span class="mono-num">10^${parsed.decimals}</span> 的绝对精确有理数，基解身高将达到天文数字；而通过<strong>按末位四舍五入逆向匹配</strong>，即可在人类真实身高体重区间内还原出生成该小数的原始整数或一位小数组合。`;
+        }
+
+        // Smart Fallback Suggestion when 0 results found (or clipped when autoLinkBounds is unchecked)
+        state.fallbackAction = null;
+        fallbackBanner.classList.add('hidden');
+        if (!state.autoLinkBounds) {
+          const B = parsed.approxNum;
+          const wideWMin = Math.min(effWMin, Math.max(0.1, Math.floor(B * (effHMin / 100) * (effHMin / 100) * 0.9)));
+          const wideWMax = Math.max(effWMax, Math.ceil(B * (effHMax / 100) * (effHMax / 100) * 1.1 + 2));
+          const wideHMin = Math.min(effHMin, Math.max(0.1, Math.floor(100 * Math.sqrt(effWMin / B) * 0.9)));
+          const wideHMax = Math.max(effHMax, Math.ceil(100 * Math.sqrt(effWMax / B) * 1.1 + 2));
+          const probeWide = solveBmi(parsed, state.precMode, state.matchMode, wideHMin, wideHMax, wideWMin, wideWMax);
+          if (probeWide.totalCount > res.totalCount) {
+            const hiddenCnt = probeWide.totalCount - res.totalCount;
+            document.getElementById('fallbackSuggestionText').textContent =
+              `检测到另有 ${hiddenCnt} 组解因超出另一项（身高或体重）界限而被隐藏！`;
+            document.getElementById('fallbackActionBtn').textContent = '一键适配界限并全部显示';
+            state.fallbackAction = () => {
+              document.getElementById('minHeightInput').value = wideHMin;
+              document.getElementById('maxHeightInput').value = wideHMax;
+              document.getElementById('minWeightInput').value = wideWMin;
+              document.getElementById('maxWeightInput').value = wideWMax;
+              document.getElementById('autoLinkBoundsCheckbox').checked = true;
+              state.autoLinkBounds = true;
+              recalculate();
+            };
+            fallbackBanner.classList.remove('hidden');
+          }
+        }
+        if (res.totalCount === 0 && !state.fallbackAction) {
+          // Probe if 1-decimal mode or truncation mode finds solutions!
+          if (state.precMode !== 'dec1') {
+            const probeDec1 = solveBmi(parsed, 'dec1', state.matchMode, effHMin, effHMax, effWMin, effWMax);
+            if (probeDec1.totalCount > 0) {
+              document.getElementById('fallbackSuggestionText').textContent =
+                `当前精度下无解，但若开启「身高和体重均允许一位小数」，在当前范围内可找到 ${probeDec1.totalCount} 组解！`;
+              document.getElementById('fallbackActionBtn').textContent = '一键切换至一位小数';
+              state.fallbackAction = () => setPrecMode('dec1');
+              fallbackBanner.classList.remove('hidden');
+            }
+          }
+          if (!state.fallbackAction && res.effectiveMode !== 'trunc' && parsed.kind === 'decimal') {
+            const probeTrunc = solveBmi(parsed, state.precMode, 'trunc', effHMin, effHMax, effWMin, effWMax);
+            if (probeTrunc.totalCount > 0) {
+              document.getElementById('fallbackSuggestionText').textContent =
+                `按四舍五入未匹配到结果，但检测到 ${probeTrunc.totalCount} 组「直接舍去末尾小数（截断）」吻合的组合！`;
+              document.getElementById('fallbackActionBtn').textContent = '切换为兼容截断匹配';
+              state.fallbackAction = () => setMatchMode('trunc');
+              fallbackBanner.classList.remove('hidden');
+            }
+          }
+          if (!state.fallbackAction && parsed.kind === 'integer' && state.matchMode === 'smart') {
+            const probeRound = solveBmi(
+              { ...parsed, kind: 'decimal', decimals: 0, scaledInt: parsed.P, pow10: 1n },
+              state.precMode,
+              'trunc',
+              effHMin, effHMax, effWMin, effWMax
+            );
+            if (probeRound.totalCount > 0) {
+              document.getElementById('fallbackSuggestionText').textContent =
+                `范围内没有精确等于 ${parsed.displayInput} 的解。提示：输入 ${parsed.displayInput}.0 可查找四舍五入为 ${parsed.displayInput}.0 的组合。`;
+              document.getElementById('fallbackActionBtn').textContent = `填入 ${parsed.displayInput}.0`;
+              state.fallbackAction = () => {
+                const inp = document.getElementById('bmiInput');
+                inp.value = `${parsed.displayInput}.0`;
+                state.bmiRaw = inp.value;
+                recalculate();
+              };
+              fallbackBanner.classList.remove('hidden');
+            }
+          }
+        }
+
+        renderChart(parsed, res.solutions, effHMin, effHMax, effWMin, effWMax);
+        applyFilterAndSort(parsed);
+      }
+
+      // --- UI Control Setters ---
+      function setMatchMode(mode) {
+        state.matchMode = mode;
+        state.renderLimit = 1500;
+        document.querySelectorAll('.match-mode-btn').forEach(btn => {
+          const active = btn.getAttribute('data-match-mode') === mode;
+          btn.className = active
+            ? 'match-mode-btn text-xs font-medium py-1.5 px-2 rounded-lg bg-white text-indigo-700 shadow-sm transition'
+            : 'match-mode-btn text-xs font-medium py-1.5 px-2 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        });
+        const desc = document.getElementById('matchModeDesc');
+        if (mode === 'smart') {
+          desc.textContent = '输入小数时匹配所有四舍五入到该位数的组合（精确相等解置顶高亮）；输入整数或分数时自动按绝对精确值匹配。';
+        } else if (mode === 'exact') {
+          desc.textContent = '严格数论相等：仅输出使 W / (H/100)² 与输入数值分毫不差（误差 Δ = 0）的解。';
+        } else {
+          desc.textContent = '同时覆盖四舍五入与直接截断尾数两种情况，防止计算器复制时末位未进位导致漏解。';
+        }
+        recalculate();
+      }
+
+      function setPrecMode(mode) {
+        state.precMode = mode;
+        state.renderLimit = 1500;
+        document.querySelectorAll('.prec-btn').forEach(btn => {
+          const active = btn.getAttribute('data-prec-mode') === mode;
+          btn.className = active
+            ? 'prec-btn text-left p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/50 transition'
+            : 'prec-btn text-left p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white transition';
+          const title = btn.querySelector('div:first-child');
+          if (title) {
+            title.className = active ? 'text-xs font-bold text-indigo-950' : 'text-xs font-bold text-slate-800';
+          }
+        });
+        recalculate();
+      }
+
+      function setRangePreset(preset) {
+        const presets = {
+          adult: { hMin: 140, hMax: 210, wMin: 35, wMax: 150 },
+          all_human: { hMin: 45, hMax: 250, wMin: 2, wMax: 250 },
+          youth: { hMin: 80, hMax: 175, wMin: 10, wMax: 90 },
+          wide: { hMin: 1, hMax: 1000, wMin: 0.1, wMax: 5000 }
+        };
+        const p = presets[preset];
+        if (!p) return;
+        document.getElementById('minHeightInput').value = p.hMin;
+        document.getElementById('maxHeightInput').value = p.hMax;
+        document.getElementById('minWeightInput').value = p.wMin;
+        document.getElementById('maxWeightInput').value = p.wMax;
+
+        document.querySelectorAll('.range-preset-btn').forEach(btn => {
+          const active = btn.getAttribute('data-range-preset') === preset;
+          btn.className = active
+            ? 'range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 transition'
+            : 'range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent transition';
+        });
+        state.renderLimit = 1500;
+        recalculate();
+      }
+
+      function copyTextWithFallback(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            () => showToast(`已复制全部 ${state.filteredSolutions.length} 组结果到剪贴板`),
+            () => fallbackCopy(text)
+          );
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(`已复制全部 ${state.filteredSolutions.length} 组结果到剪贴板`);
+        } catch (err) {
+          showToast('复制失败，请使用导出 CSV 功能', 'error');
+        }
+        ta.remove();
+      }
+
+      function buildExportLines(separator) {
+        const list = state.filteredSolutions;
+        const header = ['序号', '身高(cm)', '身高(m)', '体重(kg)', '是否绝对精确', '验算BMI(16位小数)'].join(separator);
+        const lines = [header];
+        for (let i = 0; i < list.length; i++) {
+          const item = list[i];
+          const hStr = formatTenthsNum(item.hTenths, false);
+          const hM = (item.hTenths / 1000).toFixed(item.hTenths % 10 === 0 ? 2 : 3);
+          const wStr = formatTenthsNum(item.wTenths, false);
+          const hBig = BigInt(item.hTenths);
+          const bmi16 = formatBigRational(100000n * item.wBig, hBig * hBig, 16);
+          lines.push([i + 1, hStr, hM, wStr, item.isExact ? '精确解(Δ=0)' : '小数吻合', bmi16].join(separator));
+        }
+        return lines.join('\n');
+      }
+
+      // --- Bind Event Listeners ---
+      function initEvents() {
+        const bmiInput = document.getElementById('bmiInput');
+        bmiInput.addEventListener('input', () => {
+          state.highlightedPoint = null;
+          state.bmiRaw = bmiInput.value;
+          state.renderLimit = 1500;
+          recalculate();
+        });
+
+        document.getElementById('clearBmiBtn').addEventListener('click', () => {
+          bmiInput.value = '';
+          state.bmiRaw = '';
+          bmiInput.focus();
+          recalculate();
+        });
+
+        document.querySelectorAll('.preset-chip').forEach(chip => {
+          chip.addEventListener('click', () => {
+            state.highlightedPoint = null;
+            const val = chip.getAttribute('data-preset-bmi');
+            const prec = chip.getAttribute('data-preset-prec') || 'int';
+            const mode = chip.getAttribute('data-preset-mode') || 'smart';
+            bmiInput.value = val;
+            state.bmiRaw = val;
+            setPrecMode(prec);
+            setMatchMode(mode);
+          });
+        });
+
+        document.querySelectorAll('.match-mode-btn').forEach(btn => {
+          btn.addEventListener('click', () => setMatchMode(btn.getAttribute('data-match-mode')));
+        });
+
+        document.querySelectorAll('.prec-btn').forEach(btn => {
+          btn.addEventListener('click', () => setPrecMode(btn.getAttribute('data-prec-mode')));
+        });
+
+        document.querySelectorAll('.range-preset-btn').forEach(btn => {
+          btn.addEventListener('click', () => setRangePreset(btn.getAttribute('data-range-preset')));
+        });
+
+        ['minHeightInput', 'maxHeightInput', 'minWeightInput', 'maxWeightInput'].forEach(id => {
+          const el = document.getElementById(id);
+          const isHeightInput = id.includes('Height');
+          el.addEventListener('input', () => {
+            state.lastEditedAxis = isHeightInput ? 'height' : 'weight';
+            document.querySelectorAll('.range-preset-btn').forEach(b => {
+              b.className = 'range-preset-btn text-[11px] font-medium px-2 py-1 rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent transition';
+            });
+            state.renderLimit = 1500;
+            recalculate();
+          });
+          // Sync expanded partner input values cleanly once user finishes editing the box
+          el.addEventListener('change', () => {
+            if (state.autoLinkBounds && state.lastEffBounds) {
+              const b = state.lastEffBounds;
+              if (b.wAutoExpanded) {
+                document.getElementById('minWeightInput').value = b.effWMin;
+                document.getElementById('maxWeightInput').value = b.effWMax;
+              }
+              if (b.hAutoExpanded) {
+                document.getElementById('minHeightInput').value = b.effHMin;
+                document.getElementById('maxHeightInput').value = b.effHMax;
+              }
+            }
+          });
+        });
+
+        document.getElementById('autoLinkBoundsCheckbox').addEventListener('change', (e) => {
+          state.autoLinkBounds = e.target.checked;
+          recalculate();
+        });
+
+        document.getElementById('chartFitModeBtn').addEventListener('click', () => {
+          state.chartFitMode = state.chartFitMode === 'auto' ? 'full_box' : 'auto';
+          document.getElementById('chartFitModeBtn').textContent =
+            state.chartFitMode === 'auto' ? '视野：自动包络全部解' : '视野：完整搜索框';
+          recalculate();
+        });
+
+        document.getElementById('resultFilterSelect').addEventListener('change', (e) => {
+          state.filterType = e.target.value;
+          state.renderLimit = 1500;
+          const parsed = parseBmiInput(state.bmiRaw);
+          if (parsed.ok) applyFilterAndSort(parsed);
+        });
+
+        document.getElementById('resultSortSelect').addEventListener('change', (e) => {
+          state.sortBy = e.target.value;
+          const parsed = parseBmiInput(state.bmiRaw);
+          if (parsed.ok) applyFilterAndSort(parsed);
+        });
+
+        document.getElementById('loadNextChunkBtn').addEventListener('click', () => {
+          state.renderLimit += 1000;
+          const parsed = parseBmiInput(state.bmiRaw);
+          if (parsed.ok) renderTableRows(parsed);
+        });
+
+        document.getElementById('showAllRemainingBtn').addEventListener('click', () => {
+          state.renderLimit = state.filteredSolutions.length;
+          const parsed = parseBmiInput(state.bmiRaw);
+          if (parsed.ok) renderTableRows(parsed);
+        });
+
+        document.getElementById('fallbackActionBtn').addEventListener('click', () => {
+          if (typeof state.fallbackAction === 'function') {
+            state.fallbackAction();
+          }
+        });
+
+        document.getElementById('copyAllBtn').addEventListener('click', () => {
+          if (state.filteredSolutions.length === 0) {
+            showToast('当前没有可复制的结果', 'error');
+            return;
+          }
+          copyTextWithFallback(buildExportLines('\t'));
+        });
+
+        document.getElementById('exportCsvBtn').addEventListener('click', () => {
+          if (state.filteredSolutions.length === 0) {
+            showToast('当前没有可导出的结果', 'error');
+            return;
+          }
+          const csv = '\uFEFF' + buildExportLines(',');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `bmi_solutions_${Date.now()}.csv`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(url);
+          showToast(`已导出 ${state.filteredSolutions.length} 组结果为 CSV 文件`);
+        });
+
+        // Forward BMI helper
+        document.getElementById('toggleForwardHelperBtn').addEventListener('click', () => {
+          document.getElementById('forwardHelperPanel').classList.toggle('hidden');
+        });
+
+        document.getElementById('applyForwardBtn').addEventListener('click', () => {
+          const hVal = parseFloat(document.getElementById('fwdHeight').value);
+          const wVal = parseFloat(document.getElementById('fwdWeight').value);
+          const fmt = document.getElementById('fwdDigits').value;
+          if (!Number.isFinite(hVal) || hVal <= 0 || !Number.isFinite(wVal) || wVal <= 0) {
+            showToast('请输入有效的正数测试身高与体重', 'error');
+            return;
+          }
+          const hTenths = BigInt(Math.round(hVal * 10));
+          const wTenths = BigInt(Math.round(wVal * 10));
+          const num = 100000n * wTenths;
+          const den = hTenths * hTenths;
+
+          let outStr = '';
+          if (fmt === 'fraction') {
+            const g = bigGcd(num, den);
+            outStr = `${(num / g).toString()}/${(den / g).toString()}`;
+          } else {
+            outStr = formatBigRational(num, den, parseInt(fmt, 10));
+          }
+
+          const hasHDec = (hTenths % 10n !== 0n);
+          const hasWDec = (wTenths % 10n !== 0n);
+          if (hasHDec || hasWDec) {
+            setPrecMode('dec1');
+          }
+
+          // Automatically expand search & chart bounds if hVal or wVal exceeds current limits!
+          const curMinH = parseFloat(document.getElementById('minHeightInput').value) || 140;
+          const curMaxH = parseFloat(document.getElementById('maxHeightInput').value) || 210;
+          const curMinW = parseFloat(document.getElementById('minWeightInput').value) || 35;
+          const curMaxW = parseFloat(document.getElementById('maxWeightInput').value) || 150;
+
+          let boundsExpanded = false;
+          if (hVal < curMinH) {
+            document.getElementById('minHeightInput').value = Math.max(0.1, Math.floor(hVal * 0.9));
+            boundsExpanded = true;
+          }
+          if (hVal > curMaxH) {
+            document.getElementById('maxHeightInput').value = Math.ceil(hVal * 1.1);
+            boundsExpanded = true;
+          }
+          if (wVal < curMinW) {
+            document.getElementById('minWeightInput').value = Math.max(0.1, Math.floor(wVal * 0.9 * 10) / 10);
+            boundsExpanded = true;
+          }
+          if (wVal > curMaxW) {
+            document.getElementById('maxWeightInput').value = Math.ceil(wVal * 1.1);
+            boundsExpanded = true;
+          }
+
+          state.highlightedPoint = { hTenths: Number(hTenths), wTenths: Number(wTenths) };
+          bmiInput.value = outStr;
+          state.bmiRaw = outStr;
+          setMatchMode('smart');
+          showToast(
+            boundsExpanded
+              ? `已填入 BMI (${outStr}) 并自动扩展范围以显示 ${hVal}cm / ${wVal}kg`
+              : `已填入 ${hVal}cm / ${wVal}kg 生成的 BMI：${outStr}`
+          );
+        });
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        try {
+          if (typeof lucide !== 'undefined' && lucide.createIcons) {
+            lucide.createIcons();
+          }
+        } catch (e) {
+          // Ignore icon load errors if offline
+        }
+        initEvents();
+        recalculate();
+      });
+    })();
+  </script>
+</body>
+</html>
