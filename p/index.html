@@ -1,0 +1,2125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ECPP.js — 浏览器端椭圆曲线素性证明器与证书验证工具</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://gemini-static.yunrai.com/gemini/fonts-googleapis/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .tab-active {
+      background-color: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
+    }
+    .tab-inactive {
+      color: #475569;
+      background-color: transparent;
+    }
+    .tab-inactive:hover {
+      background-color: #e2e8f0;
+      color: #0f172a;
+    }
+    .bigint-wrap {
+      word-break: break-all;
+      overflow-wrap: anywhere;
+    }
+    .log-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .log-scroll::-webkit-scrollbar-thumb {
+      background: #475569;
+      border-radius: 3px;
+    }
+    .fade-in {
+      animation: fadeIn 0.2s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="shield-check" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">ECPP.js</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-500/20 text-blue-200 border border-blue-400/30">
+              Atkin–Morain · Pure BigInt
+            </span>
+            <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+              MIT Open Source
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 truncate">浏览器端椭圆曲线素性证明与 cert.txt 证书验证工作台</p>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex items-center gap-1 bg-slate-800/80 p-1 rounded-lg shrink-0" aria-label="主导航">
+        <button id="nav-prover" type="button" class="px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition tab-active flex items-center gap-1.5">
+          <i data-lucide="cpu" class="w-4 h-4"></i>
+          <span>素性证明</span>
+        </button>
+        <button id="nav-verifier" type="button" class="px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition text-slate-300 hover:text-white hover:bg-slate-700 flex items-center gap-1.5">
+          <i data-lucide="file-check-2" class="w-4 h-4"></i>
+          <span>证书验证</span>
+        </button>
+        <button id="nav-about" type="button" class="px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition text-slate-300 hover:text-white hover:bg-slate-700 flex items-center gap-1.5">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">算法原理</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center gap-2.5 fade-in">
+    <i data-lucide="info" class="w-4 h-4 text-blue-400 shrink-0"></i>
+    <span id="toast-msg"></span>
+  </div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ==================== TAB 1: PROVER ==================== -->
+    <section id="view-prover" class="space-y-6 fade-in">
+      <!-- Input Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <label for="expr-input" class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+            <i data-lucide="calculator" class="w-4 h-4 text-blue-600"></i>
+            输入待测整数或数学表达式
+          </label>
+          <span class="text-xs text-slate-500">支持 <code class="bg-slate-100 px-1 py-0.5 rounded">3^{2009}+114514</code>、<code class="bg-slate-100 px-1 py-0.5 rounded">2^127-1</code>、<code class="bg-slate-100 px-1 py-0.5 rounded">50!+1</code>、<code class="bg-slate-100 px-1 py-0.5 rounded">23#+1</code>、<code class="bg-slate-100 px-1 py-0.5 rounded">0x...</code></span>
+        </div>
+
+        <div class="flex flex-col lg:flex-row gap-3">
+          <div class="relative flex-1">
+            <input
+              id="expr-input"
+              type="text"
+              value="10^{50}+151"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="例如: 3^{2009}+114514 或 2^{127}-1"
+              class="w-full font-mono text-base px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+            />
+          </div>
+          <div class="flex flex-wrap sm:flex-nowrap gap-2 shrink-0">
+            <button id="btn-prove" type="button" class="flex-1 sm:flex-none px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+              <i data-lucide="play" class="w-4 h-4"></i>
+              <span>开始 ECPP 证明</span>
+            </button>
+            <button id="btn-mr" type="button" class="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium text-sm border border-slate-200 transition flex items-center justify-center gap-2 disabled:opacity-50">
+              <i data-lucide="zap" class="w-4 h-4 text-amber-600"></i>
+              <span>快速 MR 检测</span>
+            </button>
+            <button id="btn-stop" type="button" disabled class="px-4 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-sm border border-rose-200 transition flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+              <i data-lucide="square" class="w-4 h-4"></i>
+              <span>停止</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Presets -->
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <span class="text-xs font-medium text-slate-500">快捷示例：</span>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition" data-expr="2^{89}-1">2^{89}-1 (27位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition" data-expr="2^{127}-1">2^{127}-1 (39位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition" data-expr="10^{50}+151">10^{50}+151 (51位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition" data-expr="10^{80}+129">10^{80}+129 (81位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition" data-expr="10^{100}+267">10^{100}+267 (101位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition" data-expr="2^{521}-1">2^{521}-1 (157位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition" data-expr="3^{2009}+114514">3^{2009}+114514 (959位)</button>
+          <button type="button" class="preset-btn text-xs font-mono px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition" data-expr="2^{127}+1">2^{127}+1 (合数)</button>
+        </div>
+
+        <!-- Parsed Preview -->
+        <div id="parsed-box" class="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-slate-600">
+              <span class="font-semibold text-slate-700">解析值 N：</span>
+              <span id="parsed-digits" class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-mono font-medium">51 位十进制</span>
+              <span id="parsed-bits" class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-mono font-medium">167 bits</span>
+            </div>
+            <button id="btn-toggle-full-n" type="button" class="text-blue-600 hover:text-blue-800 font-medium hidden">展开完整数值</button>
+          </div>
+          <div id="parsed-value" class="mt-2 font-mono text-slate-800 bigint-wrap leading-relaxed"></div>
+          <div id="parsed-error" class="mt-1 text-rose-600 font-medium hidden"></div>
+          <div id="large-n-hint" class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 hidden">
+            <strong>超大整数提示：</strong> 当前数值超过 180 位。浏览器纯 JS 可在 1 秒内完成 Miller-Rabin 强可能素数检测；完整 ECPP 证明涉及高阶群阶分解，单线程浏览器运行可能需要较长时间，您可随时点击“停止”并导出已完成的部分证明链。
+          </div>
+        </div>
+      </div>
+
+      <!-- Status & KPI Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 mb-1">当前判定状态</div>
+          <div id="status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+            <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+            就绪
+          </div>
+          <div id="status-detail" class="mt-1.5 text-xs text-slate-500 truncate">点击“开始 ECPP 证明”运行</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 mb-1">证明链步数 / 当前位数</div>
+          <div class="flex items-baseline gap-2">
+            <span id="kpi-steps" class="text-2xl font-bold font-mono text-slate-900">0</span>
+            <span class="text-xs text-slate-500">步</span>
+            <span class="text-slate-300">|</span>
+            <span id="kpi-cur-digits" class="text-lg font-semibold font-mono text-blue-600">—</span>
+            <span class="text-xs text-slate-500">位</span>
+          </div>
+          <div id="kpi-disc" class="mt-1 text-xs text-slate-500 font-mono">判别式 D: —</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-medium text-slate-500 mb-1">累计耗时</div>
+          <div class="flex items-baseline gap-1.5">
+            <span id="kpi-elapsed" class="text-2xl font-bold font-mono text-slate-900">0.00</span>
+            <span class="text-xs text-slate-500">秒</span>
+          </div>
+          <div id="kpi-engine" class="mt-1 text-xs text-slate-500">引擎: 279 阶希尔伯特多项式 + ECM</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+          <div class="text-xs font-medium text-slate-500 mb-2">证明证书导出</div>
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-export-cert" type="button" disabled class="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>导出 cert.txt</span>
+            </button>
+            <button id="btn-send-verify" type="button" disabled class="px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200 transition flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed" title="发送到独立验证器校验">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              <span>去验证</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chart + Live Log Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Downrun Chart -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">ECPP 降阶曲线（十进制位数）</h2>
+              <p class="text-xs text-slate-500">展示每一步 Nᵢ → qᵢ 降至确定性基素数（&lt; 25 位）的递归过程</p>
+            </div>
+            <span id="chart-badge" class="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">等待运行</span>
+          </div>
+          <div class="relative h-64">
+            <canvas id="descent-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- Live Execution Log -->
+        <div class="lg:col-span-5 bg-slate-900 rounded-2xl border border-slate-800 shadow-sm p-4 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-xs font-semibold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="terminal" class="w-3.5 h-3.5 text-emerald-400"></i>
+              实时证明日志
+            </h2>
+            <button id="btn-clear-log" type="button" class="text-xs text-slate-400 hover:text-white transition">清空</button>
+          </div>
+          <div id="log-container" class="flex-1 h-64 overflow-y-auto log-scroll font-mono text-xs text-slate-300 space-y-1 pr-1">
+            <div class="text-slate-500">[系统] ECPP.js 内核已加载（279 个精确希尔伯特类多项式，类数 h(D) ≤ 8，内置 Pollard p-1 与 Montgomery ECM）。</div>
+            <div class="text-slate-500">[提示] 输入表达式后点击“开始 ECPP 证明”或选择上方示例。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Certificate Chain Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">椭圆曲线证明链（Atkin–Morain Certificate Chain）</h2>
+            <p class="text-xs text-slate-500">点击任意步骤可展开查看完整的椭圆曲线方程 y² ≡ x³ + Ax + B (mod N) 与见证点 P = (x, y)</p>
+          </div>
+          <button id="btn-copy-cert" type="button" disabled class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>复制 cert.txt</span>
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <th class="py-3 px-4 w-16">步骤</th>
+                <th class="py-3 px-4">待证数 N (位数)</th>
+                <th class="py-3 px-4 w-24">判别式 D</th>
+                <th class="py-3 px-4">下级素因子 q (位数)</th>
+                <th class="py-3 px-4 w-28">压缩比</th>
+                <th class="py-3 px-4 w-24 text-right">详情</th>
+              </tr>
+            </thead>
+            <tbody id="chain-tbody" class="divide-y divide-slate-100 text-xs font-mono">
+              <tr>
+                <td colspan="6" class="py-10 text-center text-slate-400 font-sans">
+                  尚未生成证明链。点击“开始 ECPP 证明”后将实时显示每一步椭圆曲线见证数据。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: VERIFIER ==================== -->
+    <section id="view-verifier" class="space-y-6 hidden fade-in">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900 flex items-center gap-2">
+              <i data-lucide="file-check-2" class="w-5 h-5 text-emerald-600"></i>
+              独立 ECPP 证书验证器（cert.txt）
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">不信任证明器，独立检验每一步的 Hasse 界、曲线非奇异性、群阶标量乘与链式衔接</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <label class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer transition flex items-center gap-1.5 border border-slate-200">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>导入 cert.txt 文件</span>
+              <input id="cert-file-input" type="file" accept=".txt,.cert" class="hidden" />
+            </label>
+            <button id="btn-load-latest-cert" type="button" class="px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-medium transition border border-blue-200">
+              载入当前生成证书
+            </button>
+            <button id="btn-run-verify" type="button" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="shield-check" class="w-4 h-4"></i>
+              <span>开始独立验证</span>
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          id="cert-textarea"
+          rows="11"
+          spellcheck="false"
+          placeholder="在此粘贴 cert.txt 内容，或点击上方“导入 cert.txt 文件” / “载入当前生成证书”..."
+          class="w-full font-mono text-xs p-4 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition"
+        ></textarea>
+
+        <div id="verify-summary" class="mt-4 hidden p-4 rounded-xl border text-sm"></div>
+        <div id="verify-steps-list" class="mt-4 space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ABOUT / ALGORITHM ==================== -->
+    <section id="view-about" class="space-y-6 hidden fade-in">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Atkin–Morain 椭圆曲线素性证明（ECPP）实现说明</h2>
+            <p class="text-xs text-slate-500 mt-1">100% 浏览器端纯 JavaScript (ES2020 BigInt) 实现 · 零后端依赖 · MIT 开源协议</p>
+          </div>
+          <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Open Source · Single-File HTML</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm text-slate-700 leading-relaxed">
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <h3 class="font-semibold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">1</span>
+              Goldwasser–Kilian 核心定理
+            </h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              若存在模 N 的非奇异椭圆曲线 E: y² = x³ + Ax + B、正整数 m、素数 q 满足 q | m 且 q &gt; (N^(1/4) + 1)²，以及曲线上的点 P 满足 [m/q]P ≠ O（且 Z 坐标与 N 互素）与 [q]([m/q]P) = O，则 N 必为素数。由此将“证明 N 为素数”递归归约到“证明更小的 q 为素数”。
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <h3 class="font-semibold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">2</span>
+              复乘（CM）与希尔伯特类多项式
+            </h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              本工具内置 279 个预计算精确希尔伯特类多项式 H_D(x) ∈ Z[x]（覆盖类数 h(D) ≤ 8 的基本判别式）。通过 Tonelli–Shanks 与 Cornacchia 算法求解 4N = U² + |D|V² 得到候选群阶 m，再用 Cantor–Zassenhaus 算法在有限域上求根得到 j-不变量并构造曲线。
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <h3 class="font-semibold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">3</span>
+              渐进式群阶分解与雅可比射影算术
+            </h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              采用多轮渐进分解策略（100,000 以内素数试除 + Pollard–Brent Rho + Pollard p-1 + 蒙哥马利坐标 ECM，多轮余因子累积），优先快速命中平滑余因子；椭圆曲线标量乘全程采用无求逆雅可比射影坐标 (X:Y:Z)，最终仅校验 gcd(Z_Q, N) = 1，确保数学严密性与浏览器端高性能。
+            </p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <h3 class="font-semibold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">4</span>
+              性能边界与超大数（如 3^{2009}+114514）
+            </h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              在浏览器纯 JS BigInt 环境下，30~100 位素数通常在 0.05~3 秒内完成完整 ECPP 证明并导出 cert.txt。对于像 3^{2009}+114514 这样的 959 位超大素数，页面可毫秒级完成表达式求值与 Miller–Rabin 强可能素数检测，并支持启动 ECPP 逐步降阶与随时导出部分/完整证书。
+            </p>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-900 text-slate-300 font-mono text-xs leading-relaxed">
+          <div class="text-slate-400 mb-1"># cert.txt 标准结构示意</div>
+          <div>[ECPP.Certificate] → 元信息、表达式、证明状态（PROVEN_PRIME / PARTIAL）</div>
+          <div>[Step 1..k]        → N, D, m, q, A, B, Px, Py（每步可被独立验证器零信任复核）</div>
+          <div>[BasePrime]        → 终端基础素数（&lt; 3.317×10^24，由 13 基确定性 Miller–Rabin 严格证毕）</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white py-4 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <div>ECPP.js — 纯浏览器端 Atkin–Morain 椭圆曲线素性证明与 cert.txt 证书验证工具</div>
+      <div class="font-mono">Deterministic Base &lt; 3.317×10²⁴ · 279 Hilbert Polynomials + ECM · MIT License</div>
+    </div>
+  </footer>
+
+  <!-- ==================== EMBEDDED HILBERT TABLE + ECPP ENGINE ==================== -->
+  <script id="ecpp-core-source" type="text/plain">
+var HILBERT_RAW = [[-3,["0"]],[-4,["-1728"]],[-7,["3375"]],[-8,["-8000"]],[-11,["32768"]],[-19,["884736"]],[-43,["884736000"]],[-67,["147197952000"]],[-163,["262537412640768000"]],[-15,["191025","-121287375"]],[-20,["-1264000","-681472000"]],[-24,["-4834944","14670139392"]],[-35,["117964800","-134217728000"]],[-40,["-425692800","9103145472000"]],[-51,["5541101568","6262062317568"]],[-52,["-6896880000","-567663552000000"]],[-88,["-6294842640000","15798135578688000000"]],[-91,["10359073013760","-3845689020776448"]],[-115,["427864611225600","130231327260672000"]],[-123,["1354146840576000","148809594175488000000"]],[-148,["-39660183801072000","-7898242515936467904000000"]],[-187,["4545336381788160000","-3845689020776448000000"]],[-232,["-604729957849891344000","14871070713157137145512000000000"]],[-235,["823177419449425920000","11946621170462723407872000"]],[-267,["19683091854079488000000","531429662672621376897024000000"]],[-403,["2452811389229331391979520000","-108844203402491055833088000000"]],[-427,["15611455512523783919812608000","155041756222618916546936832000000"]],[-23,["3491750","-5151296875","12771880859375"]],[-31,["39491307","-58682638134","1566028350940383"]],[-59,["30197678080","-140811576541184","374643194001883136"]],[-83,["2691907584000","-41490055168000000","549755813888000000000"]],[-107,["129783279616000","-6764523159552000000","337618789203968000000000"]],[-139,["12183160834031616","-53041786755137667072","67408489017571610198016"]],[-211,["65873587288630099968","277390576406111100862464","5310823021408898698117644288"]],[-283,["89611323386832801792000","90839236535446929408000000","201371843156955365376000000000"]],[-307,["805016812009981390848000","-5083646425734146162688000000","8987619631060626702336000000000"]],[-331,["6647404730173793386463232","368729929041040103875232661504","56176242840389398230218488594563072"]],[-379,["364395404104624239018246144","-121567791009880876719538528321536","15443600047689011948024601807415148544"]],[-499,["3005101108071026200706725969920","-6063717825494266394722392560011051008","4671133182399954782798673154437441310949376"]],[-547,["81297395539631654721637478400000","-139712328431787827943469744128000000","83303937570678403968635240448000000000"]],[-643,["39545575162726134099492467011584000","-6300378505047247876499651797450752000000","308052554652302847380880841299197952000000000"]],[-883,["34903934341011819039224295011933392896000","-151960111125245282033875619529124478976000000","167990285381627318187575520800123387904000000000"]],[-907,["123072080721198402394477590506838687744000","39181594208014819617565811575376314368000000","149161274746524841328545894969274007552000000000"]],[-39,["331531596","-429878960946","109873509788637459","20919104368024767633"]],[-55,["13136684625","-20948398473375","172576736359017890625","-18577989025032784359375"]],[-56,["-16220384512","2059647197077504","2257767342088912896","10064086044321563803648"]],[-68,["-178211040000","-75843692160000000","-318507038720000000000","-2089297506304000000000000"]],[-84,["-3196800946944","-5663679223085309952","88821246589810089394176","-5133201653210986057826304"]],[-120,["-883067971104000","26329406807264910336000","-2588458316335175909376000000","4934510722321469030006784000000"]],[-132,["-4736863498464000","-325211610485778048000000","54984539729717250048000000000","1656636925108948992000000000000"]],[-136,["-8151279336430848","735960027609078992953344","-1834607111282472051029311488","2422829169428572504087521656832"]],[-155,["96905542950912000","-44477871096357453824000","20396251654725321097216000000","37425860028464856284790784000000"]],[-168,["-483435712076832000","336511679671210230144000000","-264691184105480095991808000000000","496644064976895846912000000000000000"]],[-184,["-3215890895076912384","5767007465145198439020847104","38705419208160503264676104110080","114574710497270997578522590458150912"]],[-195,["11284411506057216000","25349140792043819237376000","104773100319600336175104000000","-233490285492432753672585216000000"]],[-203,["27502410406723584000","-83053272156952592384000000","250634002097696556449792000000000","31913605837856413057024000000000000"]],[-219,["155212323706544357376","831039118453558669939310592","-15979705448736682450562851012608","110979720274963942538198675506593792"]],[-228,["-399605224650084576000","-7985216535621460489954944000000","58827548670433207062445836288000000000","120020259495560805847424176128000000000000"]],[-259,["9068999694311625523200","-368189472100537894019530752","5493320206929896679139197321216","4384296738486457527093398159228928"]],[-280,["-67667966893419063840000","17602516524144666384420962098176000","-708555761206745670461365038563328000000","1775168961518724506399346503073398784000000"]],[-291,["188155567079341753466880","10786588141336392324590050738176","285389231946718842181542553187254272","21782000952710117887925312635418808680448"]],[-292,["-206287709860428304608000","-93693622511929038759497066112000000","45521551386379385369629968384000000000","-380259461042512404779990642688000000000000"]],[-312,["-1258031100283439093280000","1411168483733488619338991640960000000","-152340504750882110373595179663329280000000000","1698899690981885675579246225669492736000000000000"]],[-323,["3317765887009185280000000","-494846073292941121091010560000000","73804562114102168041788801024000000000000","-121974636783103604190112617857024000000000000"]],[-328,["-5127512346913614444576000","11610744584144462730131436503424000000","54802167111836784369290132453376000000000","88955608603044673650138130944000000000000000"]],[-340,["-14383245771217510630675200","-54548817402421378465247510316573696000","5906485031594874833231597894020684185600000","43039377624755967291385639037347037184000000"]],[-355,["50912008581334742581248000","6828932041616339922516443136000","-24013762453779394698078584832000000","167490001660588917859010199158784000000"]],[-372,["-206603714804587147622880000","-2969541010382978868435960918595200000000","1755509254864401819594526832548625909760000000000","41393149892607462736698558825033501904896000000000000"]],[-388,["-750062398364686994581728000","-20542159225989612130996373047535232000000","208224136957169320201407896480139264000000000","-1121692648948590091501551223636881408000000000000"]],[-408,["-3622859125108878497350176000","218066148024051247931306674050097536000000","-334918514756463762318006309600841904719872000000000","13375974716483932888129605820405217248677888000000000000"]],[-435,["28597298728131202056826060800","87465379468169320817492479772196864000","42866222697779107335351550466659555737600000","-12512019875237835915942574589201734434816000000"]],[-483,["966618711103413979025620992000","9557426544972522152310585774047232000000","160587932046974848398336021151875072000000000","-296241507936739247491345278560108544000000000000"]],[-520,["-12958889442406058296422344736000","46650003139146307922421888174845453223975936000","-78006534528871949845908360976579586206001479680000000","171517475891022372428505519185548559222346497654784000000"]],[-532,["-29478909019098139074177479136000","-160054212938390343773833947283393690785408000000","5131537740610192962070880163006969643272192000000000","-19077542993352945680961028994697271308288000000000000"]],[-555,["138859536630220704987259502592000","7191013406366483381037450688276469907456000","19282254568556435196991625190065063388512256000000","-532755731205331063356397364951543957176713216000000"]],[-568,["-328731508303364809994652861984000","5960215994584814927107650154330552605647232000000","-20244861194040338252021384794239225557256192000000000","17903747548118085544966894162888109264474112000000000000"]],[-595,["1908606683491595666107623383040000","8752111455147508300981595950899265536000","483054636550112292687021684688517332992000000","-91399742601830803813322386656934773129216000000"]],[-627,["14586137722924213400310156521472000","3563858169242172480409901737583233204224000000","526326624169690832922357632213666758656000000000","-1261687189208313891495979730091871567872000000000000"]],[-667,["172524940705544715709707399634944000","-3737847346141410401145461932032000000","-147087485221823269890900432519168000000000","-278701754438991300992352387072000000000000000"]],[-708,["-2012303924332635494819557244440800000","-2854565250565963840094617979015298078098347812480000000","3603887011528002652771717224491220641587422892784070051840000000000","4046686423378034814414234559373865948538701215210194862739456000000000000"]],[-715,["3038922093329613647424771157499904000","60156378344564221943954774472086041657344000","94657547256854352451418607502680693669888000000","13189879204176058896562640516998642620432384000000"]],[-723,["4855690107103225136120718536060928000","8222450770908698023546828197247145547399168000000","-17437817166277457429521660531780027831812096000000000","43799003445375960815587788104700084092928000000000000000"]],[-760,["-41045008988631123111685822548134227200","262960509575258849119050573504013616920976671774792704000","-8762694788548498478760416933120597566268079681131589510758400000","57390991709103678336339431944416743303984993656228540622045184000000"]],[-763,["48688224497542950284157258615128064000","11764579526453656222964578511153528832000000","3730143008151395358758986101112700928000000000","1212202634617724845661254714392576000000000000000"]],[-772,["-81104350841312411963776730201270496000","-730409189972766569984362477406681962614314316392064000000","-1654219429424921222911088262751088404746562249930752000000000","-4039979678479578220330132982722340932044073244946432000000000000"]],[-795,["294853904675299611949375562546552832000","1962512368737475150054890329369747830206508302336000","96989374802114211792220362019627433906928110027145216000000","1580866394929445594613317271657673734190830966521462784000000"]],[-955,["1456880094856940116294718071366713311232000","396469707692607651662987973604670339150203846656000","520207875218635547684744626511303352924946915393536000000","438953058221654415262613188100773336407392447044238966784000000"]],[-1003,["16219528503217062422459730048347378577408000","-204493994631228266186213761658603748458496000000","1305202673705533598197444367081354312024064000000000","15040125689821293744115482557611348328448000000000000"]],[-1012,["-25320300665394312513202440887044222231008000","-127409933077387882483393397275452601210672521773684542789248000000","1243508019466325039942928040075544459231301705571821435488256000000000","-204344290478354698106731378125784194576718103432833630334976000000000000"]],[-1027,["52960452958968182770743647384658280611840000","-41547404176734721779832688271619104304005120000000","164592522336657395778809121398601659935044403200000000000","271046093357449955035386983426329999080765259776000000000000"]],[-1227,["619638890847298092963653036606353098743021568000","5282646588767618158994396140387285593346806931114470408192000000","89252949391959745426288430543461455160950172376987709997056000000000","2513550635275580846572126510888944466103176257943640211456000000000000000"]],[-1243,["1266871605300222128375795939246750405038301184000","26521598516319200744664388741019144869638045696000000","-54665859623503521460552388837431864605259333632000000000","30540293156908205255120060127032312602199851008000000000000"]],[-1387,["649705640341533249055461232040056199884943609856000","8421392423043512311845823062070841518683467022336000000","36686449491372953371348633076156538920834099576832000000000","2052723014407052457647477199445183281503328534528000000000000"]],[-1411,["1780126746705689756102562231651060896708610079948800","19568314960219288785284224576189610670941760495017044362657792","563159340355333157360236566159729674583227014555157757651685811744145408","259898672030231371072634921991495299708204070671565541211890306346215538688"]],[-1435,["4835907878329132222450395857259654466718969836339200","105161502065491843193116493512870644772977750388041962225664000","2539970793779946148723473087883821948343643667859030533390886502400000","-4009811510734177961140258455491639109235283276327883374802990268416000000"]],[-1507,["92304656744815388412175046838197961483773831208960000","3693591679022156272138192761442250249057420055674880000000","-131730022847167071512725748945146741381253488296591360000000000","946755971011460406830147750660957594274801022094278656000000000000"]],[-1555,["634043412248649501919536531936002831564519413161984000","36521008026523717023567141651588968008073653196177682701746176000","-153802169705179237851782806689208034512876098346328765182771200000000","179277385817055839939036171839607344168985308854293076933328502784000000"]],[-47,["2257834125","-9987963828125","5115161850595703125","-14982472850828613281250","16042929600623870849609375"]],[-79,["1339190283240","-6366718450945836","1793441424178093483069839","-5859423003994491322155950334","5458041030919737322344464663391"]],[-103,["70292286280125","85475283659296875","4941005649165514137656250000","13355527720114165506172119140625","28826612937014029067466156005859375"]],[-127,["2375421230598750","-30614197896114609375","5642626198092219066070054687500","-64331030949386896516600669921875000","319730671478833667491273673675537109375"]],[-131,["4130485792112640","-671177121829224448000","107205484283838454093053952","-60354680538951673475558801408","144530638394690224075155326369792"]],[-179,["1795194552944492544","-2200273236852299356176384","2672564790656716736213209317376","-23408814596997033103434472837087232","69366107283027836458026686806432415744"]],[-227,["360082897644683264000","-2562327002832961536000000000","18227340807938993794580480000000000","-2111118203460821622718464000000000000","5085472193216544027705344000000000000000"]],[-347,["26032472194627246481408000","-7715358558261498003922616320000000","2286617351979618165608274471157760000000000","-76862513895106262259943954448384000000000000","184912732321277851630780880519168000000000000000"]],[-443,["52095503201744864610381824000","-194566138410048201097018632830976000000","726664457760516471225292785548752060416000000000","-645677619572710007907896290848702201856000000000000","1580383899632304069192804677639613710336000000000000000"]],[-523,["15928926361335375229020229632000","-236957616665436077155248242688000000","13395061255385032931309223149568000000000","-8335801454396454796105214853120000000000000","3397618365767017867913805692928000000000000000"]],[-571,["400497845154831586723701480652800","818520809154613065770038265334290448384","4398250752422094811238689419574422303726895104","-16319730975176203906274913715913862844512542392320","15283054453672803818066421650036653646232315192410112"]],[-619,["8816350462749494490997859322396672","-87016716912343398450728998742124757254144","326238883724948585436745550058572488040138145792","28493830345553696446401792570748375365356507652685824","1646062182335949197810917415545902866747444946845936123904"]],[-683,["453918858809750227974703697494016000","-348849132150121827613917484442174019862528000000","268100148999161642690747540961044577891601065443328000000000","-5025162304773332210314910428254527856822229389017088000000000000","26166115688569819428666837825663510027688881422336000000000000000000"]],[-691,["733155214316421345930476736919437312","6703571995070311798431761340831465046278144","162256308439015306053871060497929160439748974608384","-9744515674227833316204230178037052905354521396539031552","2881012171895295750002031701073564303892269058276549227184128"]],[-739,["12301647126979210892135760009684713472","-521202850366310037383168135322581564217360384","8435175478606501944760514102198191107943823755444224","-39465098292737222691630856494517926607508369968554049536","70879256868963610140332287398622548391739243260758328344576"]],[-787,["188607826190137802296622247543103488000","69003057677093510781188231291411103744000000","16295872719960594906811990015695057321984000000000","17969534868961880720450029518624242270208000000000000","121799441042213268250468077932063490048000000000000000000"]],[-947,["969285419584981893143448179709100896256000","-95925831671373391613819628116008945992178543362048000000","9493349427387940653432106335736508248255562379877296382148608000000000","138392022610291656780042207674445576504764510661377409324941312000000000000","20199776314224058950365890537565315358777099022469188831674368000000000000000000"]],[-1051,["170566836806239391545422096319774885221433344","74010210743744060468842095314484372058081554805555200","84072685629795186930092590274005854385288302697479331815358464","609478936308852703138855519171409018549012233989963733448483930112","8743043565409016736756337526364572620943665551429688944132020955512832"]],[-1123,["5270819845653305357116482008859297909325824000","22349204940161721553488598505833419202533261312000000","60970880543121897498770914917110161705048360353792000000000","-11882827525751670729580856303717922468701235314688000000000000","1809906887755628098044099196443063823751970816000000000000000000"]],[-1723,["430473126428685627917807961121230497816202334067122176000","100007681683305113853711203615180993147700655452479029248000000","8147352112441079339114932116215629522948839835223967399936000000000","-25585666741501267588751437947480472614496645764581393694720000000000000","22117636276671147862840290439621705704748794677800451702784000000000000000"]],[-1747,["1064178758997417055856124713452790702387631331694727168000","-1073980648086639795645379984231813344252858982220169216000000","-5035877279568158128379680839999923826224948571172503552000000000","490532026749899358428380180583698110640057609931980800000000000000","10972276008883064285080011870718249401446538792690253824000000000000000"]],[-1867,["89755014833202823144487504645057894143187931042124775424000","-10557876447102477661186151238644596127207141266739286333456384000000","6263821649035332499821670679192496191611885050408415035156766654464000000000","-417666456716082105125094342082637063107409343852345940493085161029632000000000000","328043617100733300406098627198236644161849525109185520718517210187825152000000000000000"]],[-2203,["10928022023566789669783068114819419427253014142627272930054144000","-6844014255307220707700878302398568223491614384979193414938903183360000000","21640569628318338155418587236281230588430084772239571168625744182002057216000000000","-136125812590732504314763782112143869965497676192764476144106058214793019392000000000000","217049315120963111446606786614831619271467826257075291824999096037895307264000000000000000"]],[-2347,["1254200008892825161202591449810348856556695501877957727675109376000","3850392729356723089776031377897241173629209744573099844793532416000000","-3974980164212098708353473429081552320904452727132783329325088768000000000","-275005605893225872283528922063608430694556156276885172134243991552000000000000","901644569922562159908075052673194391591813593885976890680803328000000000000000000"]],[-2683,["46939054890138039541090570578284916766453800683280728875816043274240000","-239604677226145548257568705238807644964803277307165530139680701834854400000000","332217934831843316166822577187571931306604468831007814954178159155441827840000000000","-302940399280383744660448145173115256445404252345773292018673267122565545984000000000000","401582160082250340418163965666567927009157113311106944233010240700809216000000000000000000"]],[-87,["5321761711875","85585228375218750","28321090578679361484375000","497577733884372638735595703125","432181202257616392838287353515625","549806430204864490157810211181640625"]],[-104,["-82028232174464","739545196164376195072","31013571054009020830449664","1378339984770204584193868955648","-25735039642229334200564710375424","65437179730333545242323676123103232"]],[-116,["-495202728828032","-11056847669496432594944","-835102260960042427461140480","-66527716583835083670963399688192","143376986667050616958401264069115904","-100730316193548175256338136121783353344"]],[-152,["-66246265919280000","17024071380555203520000000","6854544294799483688960000000000","2783058624787093614292992000000000000","-1380504171426125758791680000000000000000","472390748138731280269312000000000000000000"]],[-212,["-73387074029381328000","-628986407384453487358016000000","-2630171369254890916959016960000000000","-11008353578715780277672803110912000000000000","39924086528997881772669622484992000000000000000","-67450134022842979455115194007552000000000000000000"]],[-244,["-2052295773725248986240","-92973717558373200586964869091328","-2691275293785918359227938328726732800","-31292753080096691789898512325924416913408","-24417475317780070950649666808040757791817728","-9815190670232173018201554731440614047465078784"]],[-247,["2772410642909877080250","888629892547516768433109375","7686260773063033411724550958439950781250000","2475076441475565987510057965501956793452880859375","400348022833121004028281794619328068026346954345703125","-407336295332190846580777495118233696120388820648193359375"]],[-339,["13207870721923966705729536","3119834163056249586908843992940544","-527926973475401681480399895797881110528","33494559320437814886965525300815718579699712","114053138969457254141239955759498317338331054080","419198194184232019280311537075670994855640493457408"]],[-411,["4572839098768838399956942848","7591033806233449501451135280463478784","1544633353160505212381702428744859800043520","870431545791433602355093719805848213678257602560","-4679673657864301179943258144578870967000652618661888","73029635693775668009059727434983158067960210151050313728"]],[-424,["-12423061195029429537745759104","1384659323070129593431064385863072408432640","926676088876656917610604147887399839119029829632","236813677534123887255838256365810161940182080793083904","-473081446853521752764184578414407578553597912291215409152","256124659472476156429866214718645776584030123766932075184128"]],[-436,["-30832919939688372877918428288","-5414046507161941300684943471721179845005312","1693419722764462128370611200560660741876060520448","-1352721253689086960917768809906285566915367850230153216","4190391048071364469026866970440363614326632840014231240704","-3309564689920675611841021602429307330976712868047012658937856"]],[-451,["94391735188170044104985346048","37732368326837192349624395555143680","37281139264035594329231801543794366611456","584470709556329910881460450936625902429143040","6538354632239239965706431356575791482338510110720","248738232385414940352605447987918942762879391105024"]],[-472,["-438370860938320369278668592000","290243510038159955925726906822209766336000000","-6621978932864958986465185964976874629120000000000","89663269021650272593765224657345386704896000000000000","7782762847555792408664371720856640749568000000000000000","609118140629014547427739243406522843136000000000000000000"]],[-515,["9175438450996787302014492672000","-192074704335054414490094597558883057664000","4021108268646819914222211212116150442157670400000000","6259740439766871889137441931457556788367376087252992000000","-3107115217734912014460860938978340298227921413210112000000000","44195318902652537887832280872617801166384771408066510848000000000"]],[-628,["-15530070499668424480113373087440000","-1935352780955944330159655079539039563020333120000000","-62749081242237832118702516655452609031428167680000000000","-11306325980421358690756668239288149306045473558528000000000000","2244973573297457770564792736595644257458378178560000000000000000","-193480668290139827978551941260794168997079416832000000000000000000"]],[-707,["1896908196134808026819028803674112000","-2348163642809062173079548581285822944247808000000","2906768622940702048127349597557735037973448835989504000000000","483991714896097062009964822901019056444300864589398016000000000000","6903373536375246004273099602846064408758831459747233792000000000000000","45650758520764343599531218962600327069641099781865472000000000000000000000"]],[-771,["76644978500101583982634373055498485760","325572209586735477136602675439314988370753017085952","7594080830144514531813778205972493677835173653113137528832","463885955604298483342404429131145213835946162203272517583917547520","-1429554314369800014560099942657739809600837745393128794016090721091584","1158874532512529823117839025885691033242715995831907669464960496690003968"]],[-808,["-606544748743842831563632744122859056000","14938062448136132459695331800504856899108496990798784000000","-6485648984910606765832741139482781395227930706015758336000000000","1803501184045414415458226074594817032543094739149616377856000000000000","181128288867528862366782440535423928657211618498508029952000000000000000","47935532966149606407423899542710890275091793038645919744000000000000000000"]],[-835,["2663908095665787906008140453642906828800","204438038298621794574204160089592858008354816000","-2065662052326646805861259358837766884548201676800000","6664997136310346124828673949691089890037414756352000000","-7042823494828064970531335733824610561942964980940800000000","4891900660599003311385391904709529453654625325416448000000000"]],[-843,["4110870386791186329312795254569168896000","65853429066427465015436329665082314084247928832000000","37712121952130322350424411490310586953108092354560000000000","13875309039130379123931424254934593471702463886131200000000000000","73075310770259371090473394277205354753774863920398336000000000000000","158692695909564629221707977026748300372656225517568000000000000000000000"]],[-856,["-8283439699523057056710299565708340695936","753904043512209705196167696045982334339284730437509446135808","-44861747133100666670326391171999140977507020813422564697216507707392","6991369178933310977728137772066916192262112745060166206505651706920934834176","100840602675506952168901909673258837400582800529922501097017442693461370191478784","595320092985311485518113602681984286078598796937520420636189368159335021853433397248"]],[-1048,["-147475943613655721880897041029867660392240000","1790943047893740981132390014576016307007148883438139426931648000000","1617853253606236970710953212092360268707670074178388784079001600000000000","7452831769125999597702118084128588919955059910743673793703133638656000000000000","-25621049914343420689392039025367673119179757513095203019197049405440000000000000000","29454477481561065337739645086875288893634262511106481929070989017088000000000000000000"]],[-1059,["251140984312286759034108048655108324537663488","158448918014406746129523347274938013298923809932524908445696","-194474091343506783682373629396296341554933178146702896739203931963392","91171383367443129855808350957355408805007188493743297041835744129102880178176","-68467787846615964253889968420566642459854805801826964850746468270218385188454400","54749382100303945965938377687131815951613999630363307989951555859309282920971108352"]],[-1099,["1700869372837689862623335628779192341802188800","-3055628884137026639358575311444074263110618514158780416","2094712066990559001059860582304843256137699004807572833425162240","6031103667311076246161128355928344422120000526076426899664680163213312","-159957807627155985973845772410270888386713456569958064091773706333780443136","1136813185931196805090835221189220662326985354242554724384883589416133767200768"]],[-1108,["-2603132450413884702446245024069350283540176000","-132814165888453325873288657098806887185672975644361253299515456000000","-12534133693582485709775846498820786514500479100988745457653760000000000","-24353136016851142417213264085768694191955374076583496802241941504000000000000","49997233345143174809548676197872104879737690613211460200689762304000000000000000","-247139378620682941452553875146675251081843248745748494049974419456000000000000000000"]],[-1147,["16138529448137876452423420675052001395564544000","-116130636998144683505156435708506246624239943680000000","257441396385104084140166784710633455033579349213184000000000","-554591662444162124799867520121911920095650803351552000000000000","3425558159620577161079728245075966370657307832877056000000000000000","-4910240074893223291872087070464491467225807856861184000000000000000000"]],[-1192,["-127519101991376657036540211752734421820581424000","45536837777977555898687922539665926283646055703793757394000675776000000","-450741055908020775777391148239027791615275928530649110728394483712000000000","1470074081213259807708205673552638474266559428801240677240653541376000000000000","-1080326219153552745696726677082503956413664431573168030185297215488000000000000000","300736284634655215079871589457449013099582150098887089147485618176000000000000000000"]],[-1203,["210099810501223851312682035089317344313896960000","1249014691659202243911946754435591308010786179695192834048000000","-12963107975090134462022812660336927551359334411701214605475840000000000","41432297436623760923570057622637550238668775532993425711720038400000000000000","6914629728705193455053225872669379597837205042406801899446599680000000000000000","1082015346905596190388342899749769814037859897015446430092886016000000000000000000"]],[-1219,["432595789637492816207343163042339197660135358464","-2356601808633740746787681334664247878133470139102798020608","4903594828850368686510646252265602134391201975822526498112333152256","18335328381057829127653144709396490133306754981018761537416243921813504","86025026984825992238928438037907605220882432118830009032833545345553137664","-5842630610265546171446025137462133609903618721117876319915867425085998497792"]],[-1267,["3671970425506731602488773303126170976367632384000","31680022302665703779281561303635807117209940000768000000","-1212907169067261713451014962669956980586524568453120000000000","25393048043513374925275960224049028869761536870055936000000000000","-61457144594568911784638644004143969298883726431748096000000000000000","41641164811798159687111097207495461601511274727866368000000000000000000"]],[-1315,["29942115328974511819983335920363596143051602329600","234624683948394811777250424962648197903308562001408557056000","-4948610872256928975405274872974679679022101245074504200853913600000","32064230027367107335157347451358070703360770776900834007428662034432000000","788909147853118458299330252176783793816920523835835908921279818131046400000000","31251571605786539236115581037331124154751650014234887030525092761643778048000000000"]],[-1347,["118756352448741769642769440612484278574983434240000","5837261284776421148760695036466761809536118049097250473246720000000","103639283096178207036911521742511340431747893774436991103674613760000000000","1183528878500783495853618069837929217014996033765883119985965119045632000000000000","-1456374759760488414800362195901333580223450443497197790164374100377600000000000000000","967532855310961934347875936063699390475423017669252414977217524662272000000000000000000"]],[-1363,["235059877328812462787270454241538268504455626752000","-1660322544422636423379846230243523338529861638553600000000","58060208975832929889852651167990014185834763388951986176000000000","-4349577227353230343210559398325533683875804151269484920832000000000000","89683555152843744472071241545062362107730983259913431547904000000000000000","-61478122816559617874801094004621892133458751449853660758016000000000000000000"]],[-1432,["-4269963537479460404026062619741702395527185137456000","279020588065753321124597808265400844031464533956585302760260064754467776000000","17166275542357183852220728407748455306244780065346610129475027465524828160000000000","638138760721657920366751035779504520066933841824249493685737521692929486848000000000000","-1098704264123732131212193591122149705387769398148232104895611176277060550656000000000000000","1017363994814577240421026817418452807179749062333264460033172733502588977152000000000000000000"]],[-1563,["871644072641038723271254278753152228012083268861952000","832630358471054404769157558327998916860657859855158261373751787520000000","-2314021489973021006909674633799769456496976796530529153284887805952000000000","160751816249029592886668561036804121827461172730387368506958851080192000000000000","-759085032445061540449808744300679851794433087689797198590650890584064000000000000000","911117845086375875023097329777601952853998940113375012207584134299648000000000000000000"]],[-1588,["-2344296418042625602896648055533516832503437774872272000","-3589374606091040963085179205989698322613665725980213008521504909876182609984000000","-378335315410755116980846930665131165808873272109042275761349284670644093689845760000000000","-12280966359713199719188969559666103539924037476829303011261871571442431686156252155904000000000000","60195369717995194299765194704687291551287615796192537870780377606698912826370781544448000000000000000","-752137845086560071769242284465766606476342485056636077644022839057445394584272893640704000000000000000000"]],[-1603,["4228577613077642052745258882473091413893367342170112000","268886131223053886910893524650123111359741795969122959360000000","-14263511902167067342306592426922483809118337482052432035840000000000","2568459135239962459516949268334734895309288870551797782020096000000000000","-60480669410529354812812065502423560797385816674962705427202048000000000000000","627109133600030028142177582970827323412605557499695827255296000000000000000000000"]],[-1843,["37403894180202678155356755976563481526943814605112504320000","7838335171913679781647841420995122015074838433940560150528000000","1933896614861732326681521305766136783111159908701140030586880000000000","65803232285668613475104046006381373299270829927678317718142976000000000000","1703315687836999454462902705544451532759249442114228547496181760000000000000000","1022305665261405789362573887281623554836961835601464130879356928000000000000000000"]],[-1915,["508255408855221387252483812965750096617531678810798573158400","443913529284034310464735952592501145675272880020032207103765780627456000","-26067037587498062947818338641678342777412546888862528797003763522365030400000","663390741827053666634329253765141561972318116625293027983875501308124332032000000","955039752175865038518068452582314127774856229032417567234553777376498129305600000000","456054159537444194212412319784978746670466288075756158380806269073727997083648000000000"]],[-1963,["2816602747966722384292456109932330141692178657723659018240000","1518056825015932290654595442833580616566509313889830333734453248000000","526162909745086246983617441331479464568236789741451254071906942320640000000000","19059668030708404214628089603489170588607044373819525852869528551161856000000000000","-168280159147819662631541114368157506731851183877818745600964405588131840000000000000000","422574183089897680993341868384579111278985397481264634217306904003084288000000000000000000"]],[-2227,["24345691790686041024307812988315229670534281342927768410779648000","-3167872386034517628603508442801962844741316143930251578791952384000000","179677092901233078376451780209000783317926213276608629696154828800000000000","1117562314448896028873037128320051953679946267733531638662510411776000000000000","261956092796420413099089855619865674232266250871471722047878463488000000000000000","28720631316224774123307666252767008222477866535756939624181661696000000000000000000"]],[-2283,["155211702038184330803145503259654912289657012240057832249131008000","834127837386049541614414002772005990776064591087700696685710203969678685910335488000000","586214303394503164685048660501020600138153720498510345640905849705825978399057772544000000000","595720153990123108249414034049306230614826738750085234614994400505924870613277555556352000000000000","1716198832407149390142230898029767593989849732884797744439502301315597060703112342274048000000000000000","2785697544136965162387394072420723630688138362481979594882244140111963949043943078887424000000000000000000"]],[-2443,["27329963093974614764335693952290587215038951361905284668516892672000","117601856069354919757831592900055106746498198166118083406444614561824768000000","-35392782910988048306790135198049515274150075469203806953714502351930261504000000000","2830628238191940143635407775581195163394092966209234143724725659872427769856000000000000","-1303075637569920638823636626357675640545850735224562636245543475075002400768000000000000000","1091141467717850568672979128010507742016030650424992197403128062629904384000000000000000000000"]],[-2515,["264952534336082861130132854408232794590765653659767680784931099443200","12817452553049467040241755058889739973324654809101647659200465239853072411262976000","35508022560279525502093915946881957463667854787274639048203126213271422670327303372800000","34524264893265272380279321615950864937352546831170702124352655476891149091055251354550272000000","-784644786861482921129467981036881479240730298368490326394432485672646287230039000718979891200000000","4542025682001712314257239669798903836427850081974322640019291191483010335933953132317007413248000000000"]],[-2563,["1183114456005657497289765152791754822505422898489194494502849581056000","2274186539352606939662866985000267388597468055648246852970041520947200000000","45746741444785974725001917837507456131544792405121928160749594381123584000000000","274597348065990355539342208212141816548455550122244719825808530813747200000000000000","58864774134339111721427554723408681524548474869863918839124022121201664000000000000000","102129587663985724287806992489561567577846558863500706855006254743420928000000000000000000"]],[-2787,["1067130840769367449760459178094245062365277165359712626201706039537664000","1090494707028478138412734767068970391852526831578865754532271533947768540600626516003389440000000","-49440523129472948316992499986015196039816359049791059405468009768469693387316640185053085696000000000","784947499401654518044866033516003257154294406573276984526494194216920292229127924374648651776000000000000","-5235644766151628118258097105317029735516395462631368018318018234267002950529128519059000786944000000000000000","15884985100445268357953590178542974707070315641086015871581915377130411370815316912360128512000000000000000000000"]],[-2923,["58170379961665933240578203738471180381102882882017892163204624801890304000","-86792263080787259059639314792679999399343245671650982657822521515082514432000000","1505139645470342989281445816047836400962568733755304379307218827715771646345216000000000","-66955496044443649365534208670381393264833976438822919881785746085233630904320000000000000000","774363313119818364121689883356346187869427427850739895784313136065600552976777216000000000000000","-107647076004054618899149885041577023508926704841725337605266619477543174918897664000000000000000000"]],[-3235,["399683563549932602597361857267169263305032254313922171606427519774243079782400","1324523129645399278888833215516503732914293300357951568024517203698141584020004078947926016000","-1387819075502669327057862632006931040282860109225026692976122845038485462488175454823278182400000","7192263040462510544812655375963615437295581516389952397571806265542850848275388815305030500352000000","-3837772190384174353594620064753582227990053693883014374622919081037929178581133263075623200358400000000","647998277128630934905528494533858173315158835269437613982221212986212106082648824126535419035648000000000"]],[-3427,["74368468899753921102357820012319793706917067678323056124160605255662601560064000","1126968954187818624768028444963457171002127403385825530682138868009572090880458752000000","24743287106170989536231277513205873274644847426761693088916137772188765436824109711360000000000","15729279929560852321792658248308207792829351873300854574540839722606924653615078440960000000000000","-75742987193074954549516480887286693177380356034217005450634894194742904001009115201536000000000000000","41005049699615501580262746280591286724756293222611387574463862065355396705771585536000000000000000000000"]],[-3523,["960227856952599117407403083978278960265716403943018363363655618844711779688448000","1621093261406839476332521774666989768745148046837678486248143688372406996141342720000000","-7929778412247870929152470621542619172819940330426296120077327115372385244914122752000000000","5739878937845904634249975613339469092974656114656775376299207901959336739709260922880000000000000","-82247488923287229531150741683142374034907128262139951708980106393835613220752324558848000000000000000","1891122806049482188514552149287232310600359993422396227441476042054348032916807401603072000000000000000000"]],[-3763,["495841562983804298889512601912220400193253241353593591180400260580212099305840640000","-5305475799937132710035993540311397319391357209546080621122948378132112502801039360000000","18175400898403039692661146938837767165517241925034331232150383316519417685213184000000000000","-14491398267845174510353623140065250272686146261309430483935764832447043772694396928000000000000","296707598836632495128918950900013013281013148621603981745478288082254158584872960000000000000000","-1972044695749344957264022034691792181442667611569357966380899673824002276790894592000000000000000000"]],[-71,["313645809715","-3091990138604570","98394038810047812049302","-823534263439730779968091389","5138800366453976780323726329446","-425319473946139603274605151187659","737707086760731113357714241006081263"]],[-151,["58309232586862950","1107018219296858557941","3399966616467533664248409155353722","69605133153244389737334180535377491802","779394774943277357155375818745718823538863","271248134304567044479896903675912851345002767","3269200340379000902458720113257045278788199227087"]],[-223,["236855705574161972250","-43072684586065004589140625","56100625266918564788759127557586158203125","-10118589468858067354789356763548186038818359375","904981240117595334764254951261845701135925292968750","-3017942224498278012503966427816688964673110961914062500","2606386098587221959562486420442180281995713710784912109375"]],[-251,["4128446190315309498368","-66204185373144403998280777728","1062008880270126105976008028408774656","7966552994949346594041401247164174172160","416131608793437401577832999781610387970981888","-1791911545705841840084320427251134859220759871488","1937587239465703269672056660685864050152464252403712"]],[-463,["227970800726332644342287312625","-7043755690400037749354220629309859375","51970685983805377333634014414418185665726831476030496093750","-1605693344451100703401166090336916249468909839632742598689941406250","24803663967697771228357110388585262448987981420325448447373551971435546875","179283783979941926953411418372928305162361740552420304242063526283264160156250","401958201191385930754881386234468149942131409474710541242526229371547698974609375"]],[-467,["305086080876305722343886848000","-2053828567675288331297977498861568000000","13826267033925954485102766290610323193856000000000","-193391929303001486531692307095910239698944000000000000","4482616421350859015252361421040804018782208000000000000000","-20525778000912907436431434169493188780228608000000000000000000","27129499991079414558992889588446791284555776000000000000000000000"]],[-487,["1285765411850702320617829512000","61230417235420005106633643915668500000","1653192694311607617535078467802284855790125398437544355468750","78730410932026586018656083147661205139415494421562037554789062500000","1874757683029108665155742485334477560543463641951079278616042397338867187500","5588885680608056383304285092512678508996655379519917655702570596500396728515625","57421135565132223891557098632397533770305157302819821962919612248361110687255859375"]],[-587,["1138212574651782271861893763072000","-118840621090042353846268441242275676160000000","12408121464739840095494810222119511810092564480000000000","-1196192801910538190537501166807952753551892021248000000000000","35495224444423948749828541418253640332882575622144000000000000000","-19523831231348384917508345284946898016410494042112000000000000000000","748765079750903678495365866324569504346756859559936000000000000000000000"]],[-811,["715803850277269060143337898717986062336","25645222687092338722305478236341654296989794304","2476190510453623046511601604479343457848144109936574464","-1602886981400187091839127350649694061166802105702833188765696","319996596219961348581003665482834034884511040424887266928167485440","-800651781208977500867676974252244833555687753006234188380537794592768","3952215468738319514208754467324345971628622588902185420060055573551382528"]],[-827,["1722661406174248169173628838770601984000","-20650626601662469145660884497034859290382303232000000","247552058473310741374898566702532407246283982086317539328000000000","-12601837950859481738652073800208712904901629097618505203712000000000000","212605001857755402367927910894529265872742648535302639976448000000000000000","-1076015162843768992957043985457154345188464247512545705852928000000000000000000","2445553702661102418981136764326445223258766539896504908251136000000000000000000000"]],[-859,["9729704930387459982187979811126816866304","-1567981867819951857438274995475995306493967597568","96605827634631091326644502274552505349352028214078210048","-22891549188863688130830736915023220430586081481798242357215232","25687949852570186267052644386825393638247990061761236292055605444608","-62251432058869446795243738839465754101255963512935282057369368685182976","60840761437613566888711032177150718357895558969645698306118384015873409024"]],[-1163,["33809173898726869642841622966118744612888576000","-109323303260030130590860679220598062851653756095580602368000000","353501232287940202644216099359748490254664707257983585827727502999552000000000","15393135843276004846584804672322854689862352887630404309934068377583616000000000000","7708264450336815403003578588144131383308534443084832229577828269614432256000000000000000","-43649674649570359595907588018012248122762614401644386915867907324995698688000000000000000000","2253676441560869887019558922093618471222049601321413632211588120495586803712000000000000000000000"]],[-1171,["48841767407029519692010033379934438734249951232","65699179390043860649118809142526564774812370271471665152","231370094760139736464478222351255733154795266053352013042374672384","-1131970981574191479074818713186782208548591187139442356404219864416256","4698114377323981482920205972316070880254267680044693057537398949902548992","-2596454204866777440509932055058092764332749820065126897669189204439176577024","601370120287051308534473506959775149743922980556851291866882922737568330022912"]],[-1483,["34815875634155562113301067877087243139098717233152000","-2011756811987005488751821886072011140151603715305897984000000","35808686496201036344310676698591209807816679863512090017792000000000","-376421614944123477105798679337666203760274925144628992671744000000000000","5008469925229175131759057638332360377210649970749868324421632000000000000000","-5983127083630888407007205561356930289691293391265374293458944000000000000000000","6870938060226957278431611659432080124005133614045290427318272000000000000000000000"]],[-1523,["176055791505098728943225496211146954292845720272896000","-98673474639121782081117549681135815498329331906463660201740337152000000","55303233788138929604623500985560011289728848253544057985769545161183030629367808000000000","15751883021683135238392657004483180133954400951494482627373610379681259991896948736000000000000","37581718392000292350872411069636893113927876115921108386082469022500051483279759507456000000000000000","-961085139072891786755934408585494655262395547218838265894064215450937234238914691072000000000000000000","2314123724434909685785654086800322061690046225438002028660927632777371172208522559488000000000000000000000"]],[-1627,["10804502039601285960801782808177853141315827252215808000","978279656855049666545615412384782135249382850167035658240000000","57020173939152264591401728828543469521559778443285209823576064000000000","-11184103908396275712991620071369234967801980963700026254842396672000000000000","598771417557219170413097345877883075205528802350385266869093269504000000000000000","-547023624034990816249416316919376969544953055437388783990849142784000000000000000000","295733725023439585719866308804178367489089418921586342730749968384000000000000000000000"]],[-1787,["4744344785293901943219880280306328338444647230832717824000","-79720189784112180746539843280355241727002604470459947136655480909201408000000","1339554553226394174553611437572006718020120134382658117570059999593515316428727614701568000000000","5250794244278974834648940452736724249089423584779718825091795022717751035275017121479786496000000000000","8768947288403174551948630149189980838267090254569383966225258733648144946782067547753576136704000000000000000","-25237571320078485794201715802461746323364504422441091431091004924907421127646903650207366381568000000000000000000","64543164987089262213697750136635232209963099023049721095782858989420319721370537551417655164928000000000000000000000"]],[-1987,["6578663875408632130391644198378445881290562481107692638208000","-5779660732904696211335224337898125440233946750210367147426709504000000","1562557420774935520840278664946610330799534895639013318206251056758784000000000","890517685903235689953875667141889963831705427594807695660313138203459584000000000000","179963463985257891728398235767398012843929190313858757148260720926626152448000000000000000","354767736420196788341083494859294966727170608589666215527197435153235312640000000000000000000","2152711710460113053454361551481127980899754626177153469301210633086911381504000000000000000000000"]],[-2011,["15287325030838530726060718956632626460288135250496778653237248","16300847873399966463232250676579570378903529987299352299708939470043611136","45505523280167527497259908995178896249258874658053628457109501134300067995887255683072","4019743135782898154025673059934798448591221861229553928796974604824506077288962047564840960","113648106726091213901222788439200303371402104192999309947244480427700911848751831420058812284928","-31439269340303078148228220328042261494256082283896860166973369297530113746794449868138882772500480","3724345697998400664331198731496978290531557897528995154619748120946305571479729398064716390416252928"]],[-2083,["186205839479306999525966201308917660820963218042478314958848000","1079050983332697700114819217544921691043181788643123108249600000000","693048905406378756456177931319819735393680958729481508859412480000000000","-5278168437052680004607896557147810716175840424729992887405641728000000000000","22788373070840541263845558779868546271601148638885163292191358976000000000000000","-24261822031805250493501739349427861853890830942453644737640398848000000000000000000","56106216560188103589087337422639293318133708539713749574270058496000000000000000000000"]],[-2179,["4883833389509877903588796107700053363172382390445121693564600320","-43201681248411133404924644637854182450983260008399844068658369300948230078464","145970527168209719679893830700260646547963981332090546601960027262268491955192616217214976","-896506111596760103554121634111061765403826433758516443534674821293805613463403580012709806080","2258389034399881078068141441393463592947960121440609696654361125351833860687657613511921005232128","-2141397850576918291751666984549101827680047251446601092669060366120869432472534134557982997285437440","712527597959059293070805699693521600394216540598041061347929087201923098381806834125889389523932020736"]],[-95,["19874477919500","-688170786018119250","395013575867144519258203125","-13089776536501963407329479984375","352163322858664726762725228294921875","-1437415939871573574572839010971248046875","2110631639116675267953915424764056884765625","107789694576540010002976771996177148681640625"]],[-111,["236917342626795","12257744369763349962","56129700127461627298044206619","2987537813865962860773420720531252","-25675269514993965918445147228203062874","88953282358528708595648019437144660946708","-64773995403104720702864091375403035855442761","27524793815819191410861831167197250556510894417"]],[-164,["-296853791160440320","-161936389233870440957755392","-107971538556531472065498397540352","-72018009354152588972347870534871023616","-82923859178811827895415538602091992842240","58876580988711431943771690012552346623541248","716292304882512928715138362472485709784740265984","-852636173252919999445568788749874942641540406706176"]],[-183,["2863790268422945625","4218620940804013154578125","8201294924243209292049624110812500000","12093440927683360441327407340610611816406250","655855629401644394905657823337825299835205078125","18238748993199475597203528068101439981700897216796875","-26922618461790759850037872887492462842807292938232421875","30451733341148937584624248315225887141980230808258056640625"]],[-248,["-3063517083860376640000","169518269276842782112073472000000","2461626754066908714341150658560000000000","35762831246449484056560587036188672000000000000","-27750969592459084458872706174812160000000000000000","271994089256402280576009987295281152000000000000000000","-1093432823745012115729536788054671360000000000000000000000","1323449723347621474969758725859966976000000000000000000000000"]],[-260,["-9997874035270492198400","-999896161895842101863690217472000","-21507054600723946274941348498171494400000","-463238908732347767153420578775505775886336000000","14865557804649865113150034077076664167379763200000000","-85980083235988029405783249092189509918128078848000000000","305486088367929951707960768526477860306636557516800000000000","-3302947505675715028946774256661472679426359558144000000000000"]],[-264,["-14739806897587232709120","1789885567319176457551625511223296","-43813781353344480858785503406172212822016","-1576759051947634872250887243973927048713338880","-19114071480061200751208790258848908645703796916224","189771022593359719599623857042603680684355481140985856","-171749422417263603359883069647289043394815149890303164416","327886345447155202813840576100201205111813144244435638288384"]],[-276,["-46421840776490384352768","-10000254249186327541943559851360256","359684269203806519420937768802377441214464","-7594738933192260668250057199680097904322674688","407334970460053160180107543216439671099066662518784","767440733750724125562378402812781678248671343699558400","-6523546308273811582074020329970859860219102556953002377216","11579958468886822266431515535986431304105856851373387044356096"]],[-295,["271602295664902418108250","289315392383740839332561391375","73767807010599056699488845989197941140892890625","78688417471647009524122019473588050719938852358765625","41940062336716757201181279559382045880935056981401849609375","1811885751513084753220927364888013159601085995323528927843750000","-1122282566856104887683461567415963897525574528336611314070556640625","822204343689207610829131926678660596532719371553249925736718994140625"]],[-299,["391086320728105978429440","-28635280874816126174326167699456","2094055410006322146651491130721133658112","-186547260770756829961971675685151791296544768","6417141278133218665289808655954275181523718111232","-19207839443594488822936988943836177115227877227364352","45797528808215150136248975363201860724351225694802411520","-18273883965326272223717626628647422907813731016193733558272"]],[-308,["-880456353881469533120000","-826239775451714421096341416192000000","-79176840236445969178233162764226560000000000","-7587984891492127439982947268653129637888000000000000","118013359737143520552180913373061918228480000000000000000","-1171071469575324412445157804913269173911552000000000000000000","3577524548867479876566112791807107740467200000000000000000000000","-2165234140612455295554925190568825369657344000000000000000000000000"]],[-371,["190434010944411944081817600","-109540453196503351362058007909236736","63021516974791355216056421758428516701962240","7172240473520895634328741679079956332987799306240","2070241046195436172786577952290406334822086904677138432","7955226967369897728024063900920070991817063643388946939904","-9437193278662036228901778588613351480444207439554487798202368","6481710157163553710911373989049976082636826853040877396933214208"]],[-376,["-285916404518354292888918528","4834578472269821416642158436559525756928","-586249792527212606449056068824115539869696000","184827248158834773720244437191295069873105813897216","179932812124131487070187094018692086667311846447382528","6354570979875197989882015972560265130690833840153389170688","-797108085258416768239159045199404096196155929498778840596480","80898104235942224796361592859684324800100361568262519760355328"]],[-395,["1307506076380207488835584000","-1429395109545314884513819323793408000","1563027318051423630273876232667142291456000000","419520145342308306493930293009244561902403584000000","1711401607152157535896445361731998420396146688000000000","9302488005249450440540192118814845845056811696128000000000","-65554873109416897528089562414278300430987083907072000000000000","75842586946704938664020551497033224470255633910726656000000000000"]],[-420,["-9149442836345200514625984000","-875149953790588830141513408467102803968000","1830759213424837201179800381566577321252585472000000","-654322371647418124227660658480955270871337023307776000000","-25522767602086427249222314481632218756271917729054720000000000","343101579425550237027264306100046973285019210099445465088000000000","3322057458803342041196516880396913435501050824830746624000000000000","-6774993267880302065499271589077244607702692106378720313344000000000000"]],[-452,["-101634035376709591598457280000","-32401499673044080264344593618377378048000000","-151206805620428018201992258723610356612075520000000000","-705631739214792579865177249718891252289626202677248000000000000","50734273795448900729776882856979627119952543763660800000000000000000","-3434757541245962455455585314121174603013951177855336448000000000000000000","7142314818334140879780574556716393873385301585470423040000000000000000000000","-11416662004233744365076104225688575806170783104288948224000000000000000000000000"]],[-456,["-136491683486572922249812990464","50427256223409204218353800554361001892364288","-259658556171402414149211575300863604618960575238504448","126925519715783333920705563880368538661948026476491698077696","-124954167491964417442632961316458508327590070661699479522814984192","8467038189461862871498232972810788205187612911555813330439126242033664","1730649898406031932128295806424087269049881796875556937979523821750714368","1248918496784071679311916182672622781361979369435685895809476427409602379776"]],[-548,["-86942389891535571387895159232000","-810679935679825582353227029639493628299520000000","-35913514563962808407375283139347172053211266813952000000000","-1590986068171697316090499222810749646317714109166272880640000000000000","328860467798330152026138277690382532201612700511391601917952000000000000000","-68969925509725263658955759656306082347381966434548077950926848000000000000000000","-369511718934717082008120249435842871162487306630914113536000000000000000000000000000","-590518364908089997157788286780557493338263451790244315136000000000000000000000000000000"]],[-552,["-113654378836535352053072666688000","1211661287326221121647888045036795713947392000000","-58691611938818455012339509695021606047668420243456000000000","9038247293573332903169489007252044529427146881654784000000000000","784981509198717408666378173537115910201562782880759808000000000000000","17960043006420077918365652794024303539913763116393955328000000000000000000","-1491869338681587120775123496943489151278113693267656704000000000000000000000","4014753581735003605099707048940053282890161311449088000000000000000000000000000"]],[-564,["-252431252389499030278869212407296","-4010633301324997153376681649711556335962683097088","253450842651286374093742999966154467299881141887690283679744","1302812260970235447356611686844899893591737005827828144605136683008","2625550468143840642133580169868794560581148602007440852444168880344006656","579473691440252779828924728815673313990523698707440360772339652903654316310528","-186423153957074627217818566668875191535626845784427349342910228378668486478528512","1410539124587286819594160671955922149433268352692068786895315904358800938785996537856"]],[-579,["676387026992113450418827441373184","59369596213670280006060371111787973029396480","-355122564397718134453623922597744991048394816356352","813252088012203280786637779721301238218392085073489821696","-19228720281929478997861296918696489205537963466212473355370496","1935790582495037184837110530204500965567499242790121844765060235264","889018614566106780555955520613217606148244526529209723237842473189376","464793232343043366687149097962066772372436476624601281935812010755227648"]],[-580,["-721994371141654983621057960384000","-19399954774822931642109937778300582467033049088000","70673010179850126682628372153395761510501489672192000000","6306662778286541896224720215753687993996186318789935104000000","173217007083074231180921840492523500694094885049440665600000000000","26471525240640094299611509783726774850968702835808962347008000000000","-83739778810631947586278845749607438058966141170065086611456000000000000","198368107463433017941006791366516074514256704929312208800710656000000000000"]],[-583,["877815358561694090436309899526375","213687783014367910404538221903981315562500","770559803726795588490479801073714416794993586323673088060339843750","187579563689438993078275012426193351931475823977067311551061949434570312500","22831652887675839809425610107112362235050044467123090293579232129459071014404296875","205213621872793706956814679926046328336330763376698513972794088442834571449279785156250","3847861626831776140177907944066571604742540817163324687287108373890033208510875701904296875","1590143082415425099832376722791937259208120703181660837720379331722520166770040988922119140625"]],[-616,["-7293408905015292299958781016209920","622867749031723592493894650264766096595528541257728","-2324270361846276694520289144246063962274570610361713557504","22015145396000446122535780492386767387477172709823430101437513728","-1509969588210077671850355610553825063590552171300597114606956539019264","-735940732480031475341295570292750267451601629452483959056301009848500224","2700677818868483334143493918654373479601273935130176142170749678205435641856","11560940605988608775021317978622345492706919224700295857630419662012226685894656"]],[-632,["-19947555143901432297225495030848000","2817303777314491542198439675939656413173827328000000","764066324240903098557942341866117792957681012391972864000000000","207218464905915998193116571927979322720373108284183824226869248000000000000","106829316722129775247627565895561429417067966526797538786508275712000000000000000","55724235915610201148663635533333380165079185083147643595058601525248000000000000000000","-205488254882956257205479218794806299367131414053420769060690765807616000000000000000000000","2455690780734897158024652314220420994123935277811138917072713665216512000000000000000000000000"]],[-651,["64812026197729426550178459657240576","26034366770144460869683948058018263181668909056","149807147439202860005904946308171008696904675005300736","2201746287081394599531696187598856165332862423537538188705792","194061545533182518530854613232829236130187347228804642343458177024","-912999388135258927743103857780845055354520225412727777466772650721280","1560118463031527141221515438671888287954223071567667616115946475371888640","-837262586007462653261909466967763200588899395236480392253092673936032792576"]],[-660,["-112580501740220781071235722688652800","-37774101659997423005408109970789812947961704097792000","18239982511248258426444458529164454527146102008187866100531200000","-174143430251936272102859349073539136097610895959350576901027004416000000","-129459690207405843746931738609689674381742368424208527099314604448153600000000","145752537220577621057671362142160834897197172505227599866968670493212672000000000","802614337824902100615094698396471270494041411707339702383464010676279705600000000000","-956825222980306326585980265538528042697197583016225087193752883841407647744000000000000"]],[-712,["-2547428128763396947913203000755264000","4065864582832242011994655020099723505337949767424000000","267549782848128597871924625562997820500018126688256000000000","101406901678845248734425825236242472665257177466036224000000000000","-344229835327193328453009390255310533401770044568633344000000000000000","785817223009850352446749662671181156471363221427585024000000000000000000","-1145543789950432126531816380596120320711223446238920704000000000000000000000","648241567076450859966234852141519010761029802805690368000000000000000000000000"]],[-820,["-1174337676197029514663257641696326592000","-40242920602555180754171145386354425306546394747775756288000","2622032066129308298911642413719025994246636501871201799733248000000","5921762429084184504482281276631533175886519613599247856347643904000000","-49385838859794684578617903350009352542131555885099985549832224768000000000","326685341487801693986861349083668135208043197693638468385037204062208000000000","-209206135951926489244947052191419600060571429945927215378285293731840000000000000","204637330106600513741387631240141531344900447928153860219989040516038656000000000000"]],[-840,["-3494487845306481075093315600749304691200","206573882876758009898241769258678546966352946154161788928000","-3134769336133353615460866275393209275783941494973163498240275428147200000","267678830160178923896641219852982233572924885080172883621331723095220158464000000","-1111712812272489788109971969097031933551408742194642794550538731744862298072678400000000","454668527671405657965710869144455214652592634921420559367890411545189775674863255552000000000","-5112159939990146378938499680802637042771646067107417706535388782137560566356569069977600000000000","7587169380271379738636919142674280077130439504327732605512510089785122099137867107270656000000000000"]],[-852,["-6680895145643489619062121564880755648000","-546074483267397728325634259644287686071603927317457152000000","10284821622033602451670634606132066226181623275279140805494861824000000000","46846835599092601355288226682492045721779606244807135121664326524928000000000000","12089889771973566318301723197286312377799073330749870993054354496028672000000000000000","10658653499206182817142966888146260430750861112801078521762505443500883968000000000000000000","-2661304063206281188420347972457047853310490375560359790756330900853620736000000000000000000000","1612367267971475199440710611641385268057869742190282738951898520765857792000000000000000000000000"]],[-868,["-15741186408247165829355299967450436032000","-1974950399340297216385036265608215318709613636666722560000000","1084165259024824617523114514914286804516387861794134945792000000000","4832336678320186564947698246363596254480056565762808111104000000000000","-3688512135428749819755387763199836244226650046656053248000000000000000000","-25842148695545547358731852874265215585849882892400677879808000000000000000000","44378942591429771358105182513581760001477784533918208229376000000000000000000000","11371446703972153557005184311153593718600725700309629796352000000000000000000000000"]],[-904,["-105232090472405843529324874950793760389632","34136759844202695849676952671984446452103045659278902245179392","8843635213700260530933073494189639108219892487853462140789325306003456","875108533816120485059399024511676251536750002061840070754648001857591468621824","-3267779893984300414470855349561423767762687447234272942677311007916870284603293696","120904883437149580765327208646326712645659926129632069283432742507181066145158590889984","616215650990935344228967444647916612741560908947286959624098645643452461938810109552492544","3488838936048965271195721811656374469089896850076042183740021422914461046377929895233514897408"]],[-915,["186627311568162254652457351930438621593600","10665182589849263321659594224288888316698204850618368000","1911117653858213529055899613140385436093019832644473035161600000","-683634932911280143877531576013158673185381886359897993983819776000000","1191860687224407349325828405512653573945197811392414212685022049075200000000","-10489960107953362378189920112570620718805966517738855799965556081164288000000000","43855439221605005920636851848560021956384388384056044083990431408114892800000000000","4778598459304636281822769179464711574701772719392590046424730998308601856000000000000"]],[-939,["643769580989338183909418822153022152835072","55586849969378700008713392929540253523509353365748318208","-20687636271171058530758216980402785183556485984763720433299095552","2940858355414790924106273619734960462655934355629313592494752959089868800","-5504223925677243705210791927479997260528390484447679461056971906317021085696","10889963956570922788708680325979283701383508794622225517705492599842926451752960","-7059079382504173607597607915672743790646423785743729469904815061401427183669346304","2024902434669436324739145341733692121629358550134383994031382133501370645111659036672"]],[-952,["-1250680692430675587428926155257574505536000","1398684197243031487731716900176949010950344385170323392256000000","-1460506257540279616113180180469936930740753040759099691200512000000000","15992247010538127637727164332469124388512242356012692730568704000000000000","-122373980350411313421741467080588001304951213611614615927259136000000000000000","363969630606174800770050152072850567154113014133031225808388096000000000000000000","-592557041714469241897016906704735355784894422824869937715085312000000000000000000000","493920695006430907709173729054732122181918904423699735755358208000000000000000000000000"]],[-979,["4897095498150258061393918811814252543639552","-2745802068956130180697143221825446875143596438192128","589520179717321952159610085436888408453713173860944032301056","-1322703982629372572876164117246022193808478202872056584884346421248","916257787625809004918836254250770296891108887112981767512846720779157504","2204787059539590582951297575074592196712742441023010756587849923537773002752","-22643568178464477657797831635107226279672744582352200786450999877362565662113792","41456720643855288369027026098241251192498301669071928226258093264056046894119387136"]],[-987,["7311497286020753098637376411748003504128000","1419085079338686192332016369584506969346142319411200000000","1871196748851681685262168201856508499939941431304519680000000000","-17525372243225465818923603787827275077385860486489178112000000000000","175519677296813899294782422675994144944294962020854267904000000000000000","-738865832866383397613300288928804236455666502102906044416000000000000000000","1015734896368101959906550405520147975434348570978929344512000000000000000000000","-86561080972804089195032732237332898908212644882153472000000000000000000000000000"]],[-995,["10898583330497937885196343531654435700736000","-2416346836659256769074846469235340589704096371911426048000","535734097384699985051067999540981151603192088077511541759653445632000000","217029363832203538036010478387856843711248927324436786385626509019021574144000000","19268761151540238893754846215526934598980038158578487990690668574208551813120000000000","731848779330132181036381207237516688608618691617197820085107648110602079717818368000000000","-1878797468359099326102323843656108409930138188000048292024138306492722136519540736000000000000","1281350115758093409346818447390495398325805514140454923517632350610260980827376582656000000000000"]],[-1032,["-67648560918371492736413791355417111850048000","556400952776314676006618975700322655569830054920023307634432000000","-226711763353757855159978657258440677997891524237747159643319442395197440000000000","5092740266769801837496770094778606683677580952600811711848099081110874775552000000000000","-11176672597745582211963490041124223121837129395979888490423024920014195575750656000000000000000","15251220060253909185348291123129400341101410322625537860158732516914014007409508352000000000000000000","18232249716341006692552607226253688943255289070298480516647575393886733357060980736000000000000000000000","9767598321928425111492583219612146446391539403275402158023865702012095558221561856000000000000000000000000"]],[-1043,["115672705644459069177770774199204617330688000","-56360459319374201851863914055780751336731756439011328000000","27461114260670202910168605900900118416337762630699877212922839040000000000","49986940404417396022440635431899967679776934384808700765813197504512000000000000","-7953691320302114896369464108931325271027984915341853835762173323771904000000000000000","348240844151391894509460622135318068013627093363433794947792822675177472000000000000000000","-342334436764110490696099633505540022668190509324059731011614391146643456000000000000000000000","1956339308201356286000390942634922931524967822148973090751149331087097856000000000000000000000000"]],[-1060,["-263557742837171682900764257711891814100211200","-4278718050564023344365201219666287230777920229470585743855265792000","3288837407053237198260555329634177441823555835772563872061612890148044800000","-9013115019628792018231351089598845936684783581209361402393906675416488738816000000","15914447848098297080317415374388284095627013115523094658599294529049637930244505600000000","363986842303494580753265392002190637000016179641766125133824119048907965365665923072000000000","-1837066464070996120469895861690624093336322482955377737284336128664641040933608593817600000000000","2268948670246012491581730803314685275266118438160652960497740363456259526434970094534656000000000000"]],[-1092,["-1220096358687753260204078826101522741473728000","-42617815331984530664240019051172769446368789029954440306166016000000","45539601715292538862264980052027187457221547030758023509730728512783118336000000000","1362719999058592388335992752851672703626579848779924470931866989317688863514624000000000000","-4114380912031888144184139782379675690399375140970078847729371868187444847401238528000000000000000","14147331105803618441787960284346172301266050546136888382416860722817545313985757184000000000000000000","7812160693352835962330966127506219038319484257784013790202419396792420884688142336000000000000000000000","-11399327725494218798737808488898891371555857163161203882074016958512319065701220352000000000000000000000000"]],[-1128,["-6661165944562850357791223335310365561899072000","543657507354199525771540120622677433276646245037370994327848704000000","-1022921108500635244812826227071035133165543028174118908244961829374723518464000000000","44391355980699835426894567988595876035361867479015727519849895145154143068643328000000000000","-844585485799675867123692988812078131758361010761863389272329693759855439738830848000000000000000","13830220238125982572766496986631239487524316130123904844173241359632236251647574016000000000000000000","-62033029791626533178335359418286117742539498742181672586245188539457830384289447936000000000000000000000","144054188197061114647959975577806552486751522951898092607441434623008249072169517056000000000000000000000000"]],[-1131,["7663821188957387585165436096721585940894711808","15109868648124674790339937063036605896254712347999635083624448","14033329913206901439195429957687196729229107479433961679975445382037504","34122285055044393017709955545218612952137199292010774758639192875464268435161088","-74529144850112877516801574743066293838966268038672608570530648925366734908379103232","-171310804730507442642317276987078559993324481782628245187237734298768732422145358954496","595954486881379931582049395595621614220000272430547549206779865785358170889413484915720192","-415214533284961581532329138210174343300914019928949495967504903585987272066858890314137993216"]],[-1155,["23373692778731029019776599932268751032999936000","66829784571649628051957299392021041534581719969792169869312000","125802782591288988289501749810981813757267278571203492224824246272000000","529969159795786169479551056606836273591438303269788897135324287419285504000000","7711851888998550611415837895667386487366740340143356218759041649486069760000000000","-9518746549833191407809353203709672284413276783319410082239757655160643387392000000000","-8900615215725314134559469276744109057080931256308383138559489050825505898496000000000000","83347851037168500148480644982979700827573455605987270779845921763214445510656000000000000"]],[-1195,["146155494193453197473043349525918973370900480000","395722801069695660929359296678732437001084110458847232000","-951626588814501908233831529991745549009183111518917492736000000","11822656134735808985029491078729358731362770157672876149963751424000000","252613078475837371445944700597944116868061159721148343537425711104000000000","849870594419732537859817743615962295376282415002685748742378003365888000000000","-31765316871382021817225343522178858887213448859273156834962967315349504000000000000","105038454094592276486064109104104502132412363045485369548963913051622342656000000000000"]],[-1204,["-219831579883958463189398373780658485003226375680","-103070675342189898833514071329744658150575745283928094825868657728176128","-489794881096237554992254768194398019944518404207392597455445123962946218365026304","-888365080573973341129181143524174490938301785748178536518629966534296150991642674109349888","5136332989458424177697219385463626151155495706713724615842869793200957290832600490322290448269312","171825091982316566505113639629304861072028027393599726861648358193954430294014651125888418715636072448","15347564800403555635653732680202308424880666748809486966892709044831455317159846293585364240691155047546880","26236684573345821045481208535113157120024262973142691090411429037014188511150629860367870883268288819899662336"]],[-1240,["-1108279206119763859472986634297184549094197926400","1166739167531951917994308221820716481035064273909202745789667077347328000","-4741437185455099303266383931213196531577753607267932896670680862557656573542400000","279839623777872303202164277375058342637611021164432456666205161220908361713188864000000","-889631393652005295418813742845687562587213744314398942581037469971078089259404492800000000","164508797470128586227491577980044025935000647406245088950623243558850258210278816612352000000000","53121242106192681103926681861126043350157259675817864391618498173117338239656119815372800000000000","5476188451854495958632605474669826435742271136496375291011556214973391720117242068729856000000000000"]],[-1252,["-1890442888861114555169420342668193351308827072000","-2599233779821048617865353547403668245460580968118754203774692198656000000","-36923256171633071212393612186609263875904512294802193823596449091424256000000000","-161594809919006961106948722803180714034212994034338739633571745057359241216000000000000","-573084747548303421026138430185214022906808574996871791021599667325321347072000000000000000","-2120265191620962638289499664916021343027383311613851873378531571264314671104000000000000000000","411460951447546830555737562448624644472901672839808345597591568242442240000000000000000000000000","-31399011381667455964134210833800202428486317927487509408582552562434048000000000000000000000000000000"]],[-1288,["-9240951570865760045680997346137839650862727232000","28091507215014468589117919400997097994512713378240764256154628916992000000","-277918356548071200578865270134459984153730463113514232105998649504329728000000000","1311193655366629122758166415025110581022336555429567526397469192148508672000000000000","-7804977107640328871382321911850312257914473353998094123905830083305930752000000000000000","55251219298960274790206059994259244751582364127637923564529862516843479040000000000000000000","-135592047329244181563859854029469104322336037648777718984560963161862176768000000000000000000000","102754479510979755667992775269213271419122203036304057774524162828664832000000000000000000000000000"]],[-1299,["14940491760061197080547019716241030734498519220224","367976141652620610614090478683784827267978580695275869519917088768","-4070811489819626917518187041897937109649243608165798387889410378544961290240","17201538196064710316480462594106609217615884456684129449592016657542245147647011717120","-233355141236045644875187749134096951524591007453609166725450795134527974986249451492868096","905195743060192681447637697984709327358200563330246100164363600882035360517935365698179039232","-866529817220891913271235180615993038396282685119617042763192295821169461726309757710417765859328","2348929649130841968898344047976806095930370899632014110641077062769615525451027801841270768866951168"]],[-1320,["-37175310962524209402711325090684825397858189376000","226663670534475149680772726035193159902547895822786263994560472042657792000","-7564848369936329757748832158280770921137664340570303183861640564358996428548474241024000000","63448588042551212367314599642690745398746089936036428003699736173360732007940703292533161590784000000","-11346725453301019241313454803369930713744430991711423923070736653179704868794839532252190334016028672000000000","1440564325039592709845067874877463044088141586574151125929003856830996185412289341320527503606330769276928000000000","-38039887135901201776740554544943720383598953324261921806673528172358159163524934578063481550048308706148352000000000000","97393688378575070484102609772364748569437702720422138019614918281329114615938477076822153891382147228847046656000000000000"]],[-1339,["84282150364912367553633118527949722501471285018624","-1317863830876503015866836087126626066961888763091916475596800","7871005940017915035836790215106102653780420644393131990026640483680256","-36304267265821874004680153060868693016741916286217400353769301909153251328","8892504506105006144683448068330523213124695791708010852438086533025296977756160","63295766811549416137966612025648637420755933874154121676075308926549426826385555456","30968649615572598010925895093718487729759169307879587390159292214365614142488972361728","7411492215583335406680386069134177507659532824196141067868149520003916182006602391355392"]],[-1348,["-123948386055710779819634738004266793471976178112000","-1379943528861977205449890617002860891430178388941937988560603446905088000000","62575221355828397175179551683922687994271877639779115313739348036808704000000000","-2491127180202617183517663397050355909303021112011092960318072397429186560000000000000","27980828322472250690823326318083787083822983317437137789778209393608491008000000000000000","-108187583835179393700112402594423046456149469597911874410489089289148694528000000000000000000","-7005331189623551300018194757420977733082442861061117431244227484357492736000000000000000000000","-205233637351402671829166709514995268961396870255929205484761826182823936000000000000000000000000"]],[-1380,["-483428242454398634463543323663456033879150969280000","-10629137536424828578817878065952562448875253668798815309065879486385563648000","834210097027380610396492239537077265364446379760873874291185809535255620499245325451264000000","-11198719491880226077458851730219954432641563194866892969956474394228580008323634692847376865427456000000","-3204053117604554451212581049183434081694096098503753773217096642404791036731056991709579306948808933376000000000","-359450962870172070183849496024185547533350025952232695319442086650832640411793554090144649654068466818220032000000000","1515672488750192406755322903951442203568732081884436967876801416160928484351453665061090181618261938610896896000000000000","-1043717434674580402717419972320183214179349425352220925666143898343059593202965992203361417535941416422257721344000000000000"]],[-1428,["-3616297983752590489170592931739244329043525804992000","-217468476883849476852145600742611039750726891957499097582953392796739840000000","33379850139585632155557058810145064423499658538072264572138227867514574381239272501248000000000","12303208205702120460701668812255683079036859290282157017127878896492104050452329313939251200000000000000","-303386981784522159659729731008790456216922186724680934591752863711575979381177651000980311113728000000000000000","-187852796407105234735480351477265459845155497818612689401274425061640747631666840894423310532608000000000000000000","3456839501734300594235950152209592698750414128946811077602647076913638860503714431187067863040000000000000000000000000","-3711489744391505840909265987948679379016518570689838859089537543927618911465409927842627584000000000000000000000000000000"]],[-1443,["6735130520807277676895557698068701680318487707648000","1271924565380917081210267685888550317016839228476875701829500928000000","-78821894638824193833493666440221145954189657256628410269762060288000000000","2804882657599803905961113861619489484496874584629733544395223859200000000000000","25376376872103630476913309563818126873011493179044338750905202507776000000000000000","-58921214019502688220627382578989797334628684856811176849124609753088000000000000000000","36588900024092959214287670379032341515077411319217339485496610390016000000000000000000000","-40121431686111497107438694301588095660424226808243356275191121444864000000000000000000000000"]],[-1528,["-215268892142320585480835263642311079363564257459264000","99878477524954402165551224499432669308893034482769366038671830373023991552000000","13024372828329947544607341382751063933651799451598218667912113136795507920896000000000","440965705781341613340051370543735443449794646350475924862081008378403105300480000000000000","-1627456670209388101210115630889329822101953361875062144548551446440017449975808000000000000000","2534914232367418849248517663550828594607243865920257083888881891887274349559808000000000000000000","-1330434855055626709489147347810897660163606036675159746155342268003326531469312000000000000000000000","354575195374461844246948169302330676593475440368426716439789752420588738052096000000000000000000000000"]],[-1540,["-348332834308833141926080575603441539337630931347494400","-205585092816139405052854352895728829746651659435621725196337548174692722092032000","10513992728337323857474607080214044088440240805433393995398011461565738649957200239001600000","-466360079075241326995156571883638104758296725599974536329327058285603153961495639931946008576000000","-73560169330053609039053599079825580643757504375974892764340262860363008316091765380340603735244800000000","7427862043816793225887839351921172697648972542206102972589825511255238923000003268762243855770714112000000000","46787441786732458820488281906991541116619282261319097960218235215598040810357936414042690370937867468800000000000","35393772430126097929846875535887051112083338397643764824010316117729858709536249792898603024023289856000000000000"]],[-1635,["14748221610324576161365059254275292279323081493780889600","36167589002951478828770452769752290877803027612573264454125976905842688000","3909023240926865657331063331027713854833000410357627622106797397664367472384409600000","763487798228608245665681588689408967028390633457036644160039940866436715782659375104000000","58083943160701156490657320186359495682972997660477330280450645897910745265012978430771200000000","1185588917565204896903467156749052980062785088793963546202418814735307992599908533342830592000000000","16043575465481243110101477319672824496307598176085040524226450503095803336920572865041714380800000000000","49276199578905457845102573562747225935362693654898618135337655669177929822508545164691799801856000000000000"]],[-1651,["27417083397248154476202712265428875552070001373905092608","2069077842669089250944860377500325918322079610874033363077455413248","410110862453001242693445224785991388012252106680219869479795820053153814937600","-61453432759599254472258307451257744729140306642012680190624380972303723778506854760448","2834843470900478592559231789682794766373920093108816181241013651032618892555652710827038867456","42871825134148753313679327641923674906784437280526767670553741874480765592431242145904472996446208","-114611534166920842587960894629119122029833245000886555708869559472552401058428998644032285067446321152","216220344049743586117132124524430080596519876722987925617581330275633769111282557592997239136046632927232"]],[-1659,["37339864774832663986948622408100112420432744772428824576","124804514092043993920588314502834201574437325706873969007128707772029337600","-26270800232649708051749867466345962801065777767454913161312807307262209032189315645440","2111689753800117550462681010811129703668984276691189746364574778117395533942197640879599136014336","183647945801252310584296428931380015830637803812233477092735985592566096720599486953887258209683337379840","314571548882093771261282046120453990924273718104695891208642727461843353698311279081359366436321067354030080","4342859304564535095042702292602775558581959331335294564433926193299584409072266800867072926888092810399646220288","187459606686726562914275562207638348322531465366390866446463579473250894737277794805235272023450107995790765981696"]],[-1672,["-61585845488050596381864858204056796734820954451125312000","483305082310639983155419912275235577939644104117915287583215431001599349769984000000","81204269056320560967578569311530944131259719490504958732080350520763364611189673984000000000","4198344167877930464612816644953997068009100594886625432557406188264179713288439064715264000000000000","-495529611552460246729081107629228214824438456692432376850245676095088945815585838434353152000000000000000","-119893361548661338130215673616512245939410748219524093019630785480172185426740305367924736000000000000000000","-43190494397179273049688575501882805164460160313753285064008131911720769240692356550267764736000000000000000000000","84167329691923140076193507169334139598140227194773815009110465270031301158938285601380630528000000000000000000000000"]],[-1731,["582466983797392283978013940777319014543526676620651593728","4864390422592523528949214363415261246344830264681514614178422512837877301248","677789783175040280464772599790660356013727504349199309095239259070912019720473621299200","247250357411666586786620624423715520998979417863847733455713632653679383501230581869787923888472064","-2861982024021086595914418940528632264778880620779428599388756688019247064016119050353085695894877110272","11783987048066530155248483932336319378594515045089107015958756265978762640870431107918255007247901439033344","-3350507801591761313761014069179418367015961504458915097741685795668262992120837154989939427980032451203301376","5023154833403628731590712240742726436850496418832518391720058914852335112337908602980801264802154767328175194112"]],[-1752,["-1283995022690977380746041844501471412370679672985205824000","46009234809638558926795075126335929285203951897146281453699757122222467643459328000000","-500072290522287298493437051524780341981635149883364054616310019345014143732986037961394220527616000000000","1648660879565696324395789554116594739406087568620902721408254798972245411301438545746728330696304386048000000000000","-56999665746957089228559212347786087948427803429102941315879309278172511068691675530438260771715486056448000000000000000","1299742473031598843617950277127833138760319151348746149681947050548889500392557542029139546011789075415040000000000000000000","-5618451238484624829288312721125305115323085123317611460582254550454556172796580574820005601411993119490048000000000000000000000","8784104114151950543870965017364390186153896739161199386801574467379103878664015995729741508511668883161088000000000000000000000000"]],[-1768,["-2337439476036560922839276285432493182071557115439083584000","113008357183335295512468973203170025881565986073053233234313232827242628475455232000000","1707323624444471636384624452363577927660563983908973767756318716331101311890853888000000000","2899084560391260080285208961045589884517868114041548821693965402743033447667191799808000000000000","-91213107282611886328242129572761452365192020295527418234678497178769222083301382815744000000000000000","286872452486958155746462042320177542329601464669616047696468743478392567854302648860672000000000000000000","-81288959010056057481593493665488831374698391287179614983994580979194302783517246881792000000000000000000000","6972506166996326005668602109398642804238680403398752117366309964308538393538123005952000000000000000000000000"]],[-1771,["2614522107508201896224113844957293524905956330315793301504","492324347300657649362903200694486764244934893397527306084246467117056","242376166691000759506893832445286954466738743746706882585691805884283901670588416","38662928657565906333516325398928284525676337108866928394685515957369747125705540194271232","6563630811082422991462283459369585305023550992794734851421175582685002111590555808767772983296","56861295866549883841686576483309011910783273685748314744289057129031106313179618204114135661150208","4317513117338886371066489129580028033688132899396745335498131555436812520580140862168907189017489965056","21172633006876103241693523195029149321305822158883025087050318468530057009207904187986751112184137252864"]],[-1780,["-3656801861190984837107498501181529008270633865017945024000","-221132280110904282349580852715014209778181695565277045568074014366450991480249264128000","71989905415596407272360588321224179570900100727998432650598130457439373081877117896422162432000000","44675973532546488256683786051390141790335907483670753953480198060766634755143978950386063299313664000000","2131920630965960046829466142138117883532150493912576475645481827762028949965789784058778553145098240000000000","28358246739184972369507420785666250906823746531142012928715184561908908409625698386032634275221783707648000000000","6927725192413068189831290646693890707967815306093486307216981210414688532594925298122399721237579300864000000000000","12858703576150165442872138454389112052505221669376607813578883133089254703852777017049785394148758997958656000000000000"]],[-1795,["6384600935170665514043470986931256443946434696356175872000","2325035420593243193336642737998263727919003643069993711246940045312000","524286991295186900868889708592874276048060201124123703041715068395847680000000","76056694764463627435025086849395044366064639879216867180868932934720968934293504000000","-19669528887826644065767740183064652514793035744327319144306223631279459403472830464000000000","2924513295836839579134542930733031072273376059963840856531811474546345345568381870276608000000000","-67241999569014329652787591169360247491362161583445656361212215008513002466973491939770368000000000000","1975363495575590489082132982742621821282593929112144493817174221518244248071717044501302214656000000000000"]],[-1803,["8586263647806690299995234077948434023520359932608237568000","175821626335149220389208523228761676152767188142677624297656952020795392000000","-53544285852786010205176722393916933944859431776616967065134864224349061120000000000","2980065220478929740671471824848481298954158468434623735968090680021428994048000000000000","255936761911580214009989960075992762190960288476376884794019770776490463985664000000000000000","5339552182571690503750705300170745370291548852529531519274266557636421407997952000000000000000000","12431099082752332287240163903349018450148337456691773084431706791603697675665408000000000000000000000","20098755686034016693939765554551228674948613342025236024467466047050348654231552000000000000000000000000"]],[-1828,["-21580930539330992514717511322557295141033968574732392896000","-3170335694293098002240168280982690550402293505418616712937123088143962764144118016000000","-833591115789130037848257656111132636521499493723149089748788518231788877523672240128000000000","-128438825936674412329972144970735472512613104814304844506107200167121099341122219515904000000000000","-159839184329762409323332563126720149460333613853625816734802063453803824041752350949376000000000000000","-533723035561374273182322280309516831529565748280646156467960963817196890346687885737984000000000000000000","396331802328486833321754042710906110096129036102681228323991807981051159335073461829632000000000000000000000","-71959859564387520925812967140138623597874691536758471718786118985298519625305270779904000000000000000000000000"]],[-1848,["-44907225947994667664211013610763873589182456351030606912000","9516436245479571768057813268908710281867928899384121705783749545414246835457738496000000","-338256708485605522726290891966565571718828403690835075348938558322631209551561508276725929313136640000000000","2097675736199370987230892333044091148920381864118519451847121706571707876016631500981130944564050109161472000000000000","-483032986373707186467046509820584981104360833138097316324470196311679727060369680591237093328362643773359652864000000000000000","112686396603605581488195360789983050759006793584078593601068787305714468706147259532864454886327005631932498182144000000000000000000","-1882356204774046171576660675348691009084885293720571366092494536234534269652885480282987062900161050358966317481984000000000000000000000","2938880477054936063934166814222358958437520288529000102386327055109822715435266509343580669929125733754288484646912000000000000000000000000"]],[-1864,["-80477623844269624322446500505858925376767863475438052874752","22830357786431699026866819703206831574879797519703685909299973936433509723002363898216448","22316966976004787927475637445451565457454493945976489607409263421639138769760843766352478072182145024","8332632164436790450386480019440057949599754645420635562511403541156956514778492697424752495228150300053348548608","-4040384007042304719843254404007471014289056879447437070162627679812491472419070637960028605283832041541184761683247104","5049206342605041078137005265806574527172857455410100131852980177137743489647210683935725351726350503499075723486798576353280","-15251032535754076477509401246713013140677891916060861388972283651849656960024834969796742494390023298852498338680541589327052800","15708825836075130048472208775281230276406749524010796985690492864579539455976596279153971776804818741159173588756825976573230317568"]],[-1912,["-456348379360215549897508684309886836152114522668603214912000","308279587235171748518552469818141365437891350083538025136448461778355250285182895872000000","8615704067438965486190359131256771540938138566548669238345848831658801146147337048064000000000","473974708772805989855697078559423157995965724958714892213655712224087381793634171248640000000000000","871167039998947214039871615717955531152005242340488945501146558376921470255422719131648000000000000000","227014265214024216163677814903627688424814463291186979032377907166440845948316273344512000000000000000000","-1973035119672326875552599794849030041452003331555546458715084703322270288886806626697216000000000000000000000","8533744906522299379568964249672297401480188986151807569450858264130141094296237463568384000000000000000000000000"]],[-1939,["1199649546897419949721286727141564553761375754459369401090048","-2012583395225375388164793228433404906628752633485834271033913601238761472","1289486632909008153868952630798853712361986453109781387700691633550877365053807394816","493629846123531339870634086533823263449976203516464885973806360118360339624455065455193751552","1760480250252994720272497369132313449911676198266619367286870088609818540080660020668687026487296","4032067249840249953876706860726529827445338139377438942536347489040990320447611843541278114623520768","-347015126715812627188811406779371212703576706539508605220149278867816671029506968839381382514566234112","25168994119206510380956088584331547798512188240852103437146012650389796583243491737767259070931803308032"]],[-1947,["1595383311249443628495540825415110864762065678771340005376000","186417520111832869856276238369237172768580252979149213900510785182464212992000000","62879490394833310365216362802035708378238956132005566324877016974098608160768000000000","2542514753896367146063368303814220376128471886516922974219317357940071158775808000000000000","81994076822059328052805945290639146483694047057376289254590868083628947659554816000000000000000","-560978584019371606449697977681910033269557798330925826069066218960215332249141248000000000000000000","1793612415581137291777152291808015847540569073698047312801604537949255905038041088000000000000000000000","-708754387150477906258898481288241167074056377419203417482180134060613361874239488000000000000000000000000"]],[-1992,["-7845302114898729400939192362548254523399142470783095817280000","21974272648765844716043407694203780803861138081980150177219170488878166433047776610048000000","-4366341834150210896212499994237814155784873551664836144411269196821900431454410940399808960472136773632000000000","61548825903829969549115412252532661196051058398845236147394689389091797730156217217353404626936327722731069440000000000000","-808866852840923608996786103351311825128901733002741646984660426791252242238385279258056544064657248894788042752000000000000000","144300395576021007554802289763516095072866714885905301963374807594833752520753254277490289850334459477191264567296000000000000000000","-308540563325234150530294445899496416062338252313902356423304625989479333175413835518385628809127226449567154176000000000000000000000","731953138148612363200006773690618236635791777404045594505226326541058476059650041402601665221795426481471488000000000000000000000000000"]],[-1995,["8718600855947368607644625805980861416251107932699191877632000","1794440507135061234628935488054861046711402251472375612353624431382279258898432000","2767970419159266385208798347997551824595952578888109911158722719932769753517105526865920000000","1405418389316369750731155601214022158479432472665399394391931350212884992870888047689009540890624000000","15993943008244876723277715962890260649301013109812073265696006930313435935545142727945523178766336000000000","7583787138256896036340914197731526406279614642135346044512609265816214875013392826297432572782706688000000000","-9492390995020665462583343409318513515487837080038989095059610855656603716668716150284165565548331008000000000000","-2793280578623934055462524935401836387726975747753731724304200142758161004380391213668435519754253369344000000000000"]],[-2020,["-20945483472992398576760567464640319554324020854303057017280000","-95859593740017356476608336735898254701107375715173120312705957482694415125000852664690688000","176138175078398975668857889775192190573785077943887276596638345525815510274543362151221330827116544000000","126482005618461671700071041598721624155300799114571228919217796579304386701681471499911206569964094357504000000","-126635906833390756259248223848378826853267744250592618362284655893908450431114261029737774114402645946925056000000000","34191722589574393966831482026109621471487590645340391309906435399776676476885292566669299458458444794208198852608000000000","-114547487123454043834286732897330618088919845732945793440217852778093992004535827518587441747221316624920623448064000000000000","96618510476101494262326230905015345942137622244445490714230161823031395192395752798660747432604314429635859794886656000000000000"]],[-2035,["35346514847400399846346453580055626844947813034275743009996800","72103646767357843076571388909583447510575669556261115230586047727403008000","-19866656381335114376540075886706223313405319956556931579063269810193875284787200000","27741871614211157379858579625651948685563265832063918538688386026812633205437978640384000000","10896229812971971671983008109757287513711503514668192133658351218979725801169002306312601600000000","-4553791528273365823340100486576933335331088745499980126285253838433450610448348173438025728000000000","15388294599000857744143318757566229576494184459768130035160444575649085997438966923407025766400000000000","-20272526749412809823083654113701249456142212389727866328943941716005371104626563987756594233344000000000000"]],[-2059,["81324504661699411696370065463759236328368250641149867361173504","-317141747616659344947748020214200609962251521536086891769742607211342856192","472400296402031515614318725961432499823980974605990415354208529387103805312618953965568","-265404438026451640991322555394438190750016288796322384211040885419900295058559623516500525056","86498199092241089536767712301980297570828593262728170897256449244680855228593363778346517782331392","-342342670048086209880261896954335258835452878801433679150675349095070316347093698798115959196050522112","1824291952089881900027334206261814738869090207478311873577753102655469161007885650926863964874474159865856","-56034856684589927078414591358686024427303592021191697501854403158323415669675351642993565296157109470101504"]],[-2067,["107245044545088283784195030883785582562392604305814542819328000","50952986609128295585968919064626912847948399068930884453924509174603662229504000000","-39649209022469693446259132924803691874935601942314972471658561483222120627437568000000000","7173187924990578735062288895592562644568526591237592374659705653729515234259894272000000000000","573132446960627712075904799997673891353427403590157439665916955283589661007762423808000000000000000","536136574847970169413414271304893338857911718699521129945713552651830489441573535744000000000000000000","-668970055238116784833531805443697664386487391562054634198653530750179119133232201728000000000000000000000","-1048381404250859237960345683954077798415126341231866892467394263961044473599989121024000000000000000000000000"]],[-2139,["1263235967225622798274995475287782721050617768569108440152473600","1365565828749185026713140023904918527341891846190393698826366499277654729373457055744","-9217161108125662254175853475538687031412893753776117291730406543916162896270825261047525752700928","23763282725606453391484505513988030448134545515494461252776909718807596233434469041928462651053913700250419200","201338530057281532233366023595687450846199404057413971346259247962330590690914515774449577896697808205281002258432","5988156326278329439835261699042349401793974642032568505429964895394774239767349866442252718354566727418846237660545024","22089730582886730633299320461534039278428333084249184089158685090706540236576443012701405516263417143165381085495296000","-57771122326546737064483150345267326483952386954553744379912486357170043101324249815958900390706948533880537120374725279744"]],[-2163,["2847754421255434406831084382854294692017686343514257980964864000","4036485341885803653376998461079161888638902204154371225491809758052315576664064000000","4691380305439125737919865408088523817408753718317461685980267910709453124365828751360000000000","4623306242820838325644402602447512556123271728765793422411608185331204726789274857373696000000000000","1611443147523634084402145043638881489590036013317277636323101941514714454728328867188047872000000000000000","119789605101657535895986455209554301915012365752512903364318458396145461912322216384528384000000000000000000","45797036945102309772224764907295871238530066024682327207378092955990293523370571651501522944000000000000000000000","21930996060512693669509222865448586670385717000082799967810659351386787113514530768945152000000000000000000000000000"]]];
+
+var HILBERT_TABLE = HILBERT_RAW.map(([D, coeffs]) => {
+  const desc = [1n, ...coeffs.map(c => BigInt(c))];
+  return { D, h: coeffs.length, poly: desc.reverse() };
+});
+
+function buildPrimes(limit) {
+  const sieve = new Uint8Array(limit + 1);
+  const primes = [];
+  for (let i = 2; i <= limit; i++) {
+    if (!sieve[i]) {
+      primes.push(BigInt(i));
+      if (i * i <= limit) {
+        for (let j = i * i; j <= limit; j += i) sieve[j] = 1;
+      }
+    }
+  }
+  return primes;
+}
+var SMALL_PRIMES = buildPrimes(100000);
+
+function mod(a, m) {
+  const r = a % m;
+  return r < 0n ? r + m : r;
+}
+
+function gcd(a, b) {
+  a = a < 0n ? -a : a;
+  b = b < 0n ? -b : b;
+  while (b !== 0n) {
+    const t = a % b;
+    a = b;
+    b = t;
+  }
+  return a;
+}
+
+function modInv(a, m) {
+  a = mod(a, m);
+  if (a === 0n) return null;
+  let t = 0n, newT = 1n;
+  let r = m, newR = a;
+  while (newR !== 0n) {
+    const q = r / newR;
+    [t, newT] = [newT, t - q * newT];
+    [r, newR] = [newR, r - q * newR];
+  }
+  if (r > 1n) return null;
+  return t < 0n ? t + m : t;
+}
+
+function modPow(base, exp, m) {
+  if (m === 1n) return 0n;
+  let res = 1n;
+  base = mod(base, m);
+  while (exp > 0n) {
+    if (exp & 1n) res = (res * base) % m;
+    exp >>= 1n;
+    if (exp > 0n) base = (base * base) % m;
+  }
+  return res;
+}
+
+function isqrt(n) {
+  if (n < 0n) throw new Error('Negative sqrt');
+  if (n < 2n) return n;
+  const bits = n.toString(2).length;
+  let x = 1n << BigInt((bits + 1) >> 1);
+  while (true) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+
+function jacobi(a, n) {
+  if (n <= 0n || (n & 1n) === 0n) throw new Error('Invalid n for Jacobi');
+  a = mod(a, n);
+  let t = 1;
+  while (a !== 0n) {
+    while ((a & 1n) === 0n) {
+      a >>= 1n;
+      const r = Number(n & 7n);
+      if (r === 3 || r === 5) t = -t;
+    }
+    [a, n] = [n, a];
+    if ((a & 3n) === 3n && (n & 3n) === 3n) t = -t;
+    a %= n;
+  }
+  return n === 1n ? t : 0;
+}
+
+function tonelliShanks(a, p) {
+  a = mod(a, p);
+  if (a === 0n) return 0n;
+  if (p === 2n) return a;
+  if (jacobi(a, p) !== 1) return null;
+  if ((p & 3n) === 3n) return modPow(a, (p + 1n) >> 2n, p);
+  if ((p & 7n) === 5n) {
+    const v = modPow(2n * a, (p - 5n) >> 3n, p);
+    const i = (2n * a * v * v) % p;
+    return (a * v * (i - 1n + p)) % p;
+  }
+  let q = p - 1n;
+  let s = 0n;
+  while ((q & 1n) === 0n) { q >>= 1n; s++; }
+  let z = 2n;
+  while (jacobi(z, p) !== -1) z++;
+  let m = s;
+  let c = modPow(z, q, p);
+  let t = modPow(a, q, p);
+  let r = modPow(a, (q + 1n) >> 1n, p);
+  while (t !== 1n) {
+    let i = 1n;
+    let temp = (t * t) % p;
+    while (temp !== 1n) {
+      temp = (temp * temp) % p;
+      i++;
+      if (i === m) return null;
+    }
+    const b = modPow(c, 1n << (m - i - 1n), p);
+    m = i;
+    c = (b * b) % p;
+    t = (t * c) % p;
+    r = (r * b) % p;
+  }
+  return r;
+}
+
+var MR_BASES = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n, 41n, 43n, 47n, 53n, 59n, 61n, 67n, 71n];
+var DET_MR_LIMIT = 3317044064679887385961981n;
+
+function checkSmallFactor(n) {
+  if (n < 2n) return { prime: false, factor: null };
+  for (let i = 0; i < SMALL_PRIMES.length; i++) {
+    const p = SMALL_PRIMES[i];
+    if (n === p) return { prime: true, factor: null };
+    if (n % p === 0n) return { prime: false, factor: p };
+    if (p * p > n) return { prime: true, factor: null };
+  }
+  return { prime: null, factor: null };
+}
+
+function isProbablePrime(n) {
+  if (n < 2n) return false;
+  for (let i = 0; i < 300; i++) {
+    const p = SMALL_PRIMES[i];
+    if (n === p) return true;
+    if (n % p === 0n) return false;
+    if (p * p > n) return true;
+  }
+  let d = n - 1n;
+  let s = 0;
+  while ((d & 1n) === 0n) { d >>= 1n; s++; }
+  const bases = n < DET_MR_LIMIT ? MR_BASES.slice(0, 13) : MR_BASES;
+  for (const a of bases) {
+    if (a >= n) continue;
+    let x = modPow(a, d, n);
+    if (x === 1n || x === n - 1n) continue;
+    let comp = true;
+    for (let r = 1; r < s; r++) {
+      x = (x * x) % n;
+      if (x === n - 1n) { comp = false; break; }
+    }
+    if (comp) return false;
+  }
+  return true;
+}
+
+function cornacchia(D, N) {
+  const Db = BigInt(D);
+  if (jacobi(Db, N) !== 1) return null;
+  let x0 = tonelliShanks(Db, N);
+  if (x0 === null) return null;
+  if ((x0 & 1n) !== (Db & 1n)) x0 = N - x0;
+  let a = 2n * N;
+  let b = x0;
+  const lim = isqrt(4n * N);
+  while (b > lim) {
+    const r = a % b;
+    a = b;
+    b = r;
+  }
+  const rem = 4n * N - b * b;
+  const absD = BigInt(-D);
+  if (rem % absD !== 0n) return null;
+  const v2 = rem / absD;
+  const v = isqrt(v2);
+  if (v * v !== v2) return null;
+  return { u: b, v };
+}
+
+function meetsBound(q, N) {
+  if (q >= N || q <= 4n) return false;
+  const s = isqrt(q);
+  if (s <= 1n) return false;
+  const d = s - 1n;
+  const d2 = d * d;
+  return d2 * d2 > N;
+}
+
+function pollardBrent(n, maxIter) {
+  if ((n & 1n) === 0n) return 2n;
+  let c = 1n;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let y = 2n + BigInt(attempt * 13);
+    let m = 64;
+    let g = 1n, r = 1, q = 1n;
+    let x = y, ys = y;
+    let iter = 0;
+    while (g === 1n && iter < maxIter) {
+      x = y;
+      for (let i = 0; i < r; i++) y = (y * y + c) % n;
+      let k = 0;
+      while (k < r && g === 1n && iter < maxIter) {
+        ys = y;
+        const lim = Math.min(m, r - k);
+        for (let i = 0; i < lim; i++) {
+          y = (y * y + c) % n;
+          const diff = x > y ? x - y : y - x;
+          q = (q * diff) % n;
+          iter++;
+        }
+        g = gcd(q, n);
+        k += lim;
+      }
+      r <<= 1;
+    }
+    if (g === n) {
+      let guard = 0;
+      do {
+        ys = (ys * ys + c) % n;
+        const diff = x > ys ? x - ys : ys - x;
+        g = gcd(diff, n);
+      } while (g === 1n && ++guard < m + 10);
+    }
+    if (g > 1n && g < n) return g;
+    c += 2n;
+  }
+  return null;
+}
+
+function pollardPMinus1(n, B1) {
+  let a = 2n;
+  for (let i = 0; i < SMALL_PRIMES.length; i++) {
+    const p = Number(SMALL_PRIMES[i]);
+    if (p > B1) break;
+    let pk = p;
+    while (pk * p <= B1) pk *= p;
+    a = modPow(a, BigInt(pk), n);
+    if ((i & 63) === 63) {
+      const g = gcd(a - 1n, n);
+      if (g > 1n && g < n) return g;
+      if (g === n) return null;
+    }
+  }
+  const g = gcd(a - 1n, n);
+  return (g > 1n && g < n) ? g : null;
+}
+
+function montDouble(X, Z, a24, n) {
+  const s = (X + Z) % n;
+  const d = mod(X - Z, n);
+  const s2 = (s * s) % n;
+  const d2 = (d * d) % n;
+  const t = mod(s2 - d2, n);
+  const X2 = (s2 * d2) % n;
+  const Z2 = (t * (d2 + (a24 * t) % n)) % n;
+  return [X2, Z2];
+}
+
+function montAdd(X1, Z1, X2, Z2, X0, Z0, n) {
+  const a = (X1 + Z1) % n;
+  const b = mod(X1 - Z1, n);
+  const c = (X2 + Z2) % n;
+  const d = mod(X2 - Z2, n);
+  const da = (d * a) % n;
+  const cb = (c * b) % n;
+  const s = (da + cb) % n;
+  const diff = mod(da - cb, n);
+  const X3 = (Z0 * ((s * s) % n)) % n;
+  const Z3 = (X0 * ((diff * diff) % n)) % n;
+  return [X3, Z3];
+}
+
+function montMul(k, X0, Z0, a24, n) {
+  let [X1, Z1] = [X0, Z0];
+  let [X2, Z2] = montDouble(X0, Z0, a24, n);
+  const bits = k.toString(2);
+  for (let i = 1; i < bits.length; i++) {
+    if (bits[i] === '1') {
+      [X1, Z1] = montAdd(X1, Z1, X2, Z2, X0, Z0, n);
+      [X2, Z2] = montDouble(X2, Z2, a24, n);
+    } else {
+      [X2, Z2] = montAdd(X1, Z1, X2, Z2, X0, Z0, n);
+      [X1, Z1] = montDouble(X1, Z1, a24, n);
+    }
+  }
+  return [X1, Z1];
+}
+
+function ecmStage1(n, B1, sigma) {
+  const u = mod(sigma * sigma - 5n, n);
+  const v = (4n * sigma) % n;
+  const diff = mod(v - u, n);
+  const u3 = (((u * u) % n) * u) % n;
+  const v3 = (((v * v) % n) * v) % n;
+  const num = (((((diff * diff) % n) * diff) % n) * ((3n * u + v) % n)) % n;
+  const den = (16n * u3 * v) % n;
+  const g0 = gcd(den, n);
+  if (g0 > 1n && g0 < n) return g0;
+  if (g0 === n) return null;
+  const invDen = modInv(den, n);
+  if (invDen === null) return null;
+  const a24 = (num * invDen) % n;
+  let X = u3, Z = v3;
+  for (let i = 0; i < SMALL_PRIMES.length; i++) {
+    const p = Number(SMALL_PRIMES[i]);
+    if (p > B1) break;
+    let pk = p;
+    while (pk * p <= B1) pk *= p;
+    [X, Z] = montMul(BigInt(pk), X, Z, a24, n);
+    if ((i & 31) === 31) {
+      const g = gcd(Z, n);
+      if (g > 1n && g < n) return g;
+      if (g === n) return null;
+    }
+  }
+  const g = gcd(Z, n);
+  return (g > 1n && g < n) ? g : null;
+}
+
+function stripSmallPrimes(cand, N, startIdx, endIdx) {
+  let rem = cand.rem;
+  for (let i = startIdx; i < endIdx && i < SMALL_PRIMES.length; i++) {
+    const p = SMALL_PRIMES[i];
+    if (p * p > rem) break;
+    while (rem % p === 0n) {
+      rem /= p;
+    }
+    if (rem < N && !meetsBound(rem, N)) {
+      cand.rem = rem;
+      cand.dead = true;
+      return null;
+    }
+  }
+  cand.rem = rem;
+  if (rem < N && isProbablePrime(rem)) {
+    return meetsBound(rem, N) ? rem : null;
+  }
+  return null;
+}
+
+function applyFactorToCand(cand, N, f) {
+  if (!f || f <= 1n || f >= cand.rem) return null;
+  let a = f;
+  let b = cand.rem / f;
+  if (meetsBound(a, N) && isProbablePrime(a)) return a;
+  if (meetsBound(b, N) && isProbablePrime(b)) return b;
+  const larger = a > b ? a : b;
+  cand.rem = larger;
+  if (larger < N && !meetsBound(larger, N)) {
+    cand.dead = true;
+  }
+  return null;
+}
+
+function polyTrim(a, p) {
+  const res = a.map(c => mod(c, p));
+  while (res.length > 0 && res[res.length - 1] === 0n) res.pop();
+  return res;
+}
+
+function polyMonic(a, p) {
+  a = polyTrim(a, p);
+  if (a.length === 0) return [];
+  const inv = modInv(a[a.length - 1], p);
+  if (inv === null) throw new Error('Non-invertible leading coeff');
+  return a.map(c => (c * inv) % p);
+}
+
+function polySub(a, b, p) {
+  const len = Math.max(a.length, b.length);
+  const res = new Array(len);
+  for (let i = 0; i < len; i++) {
+    res[i] = mod((a[i] || 0n) - (b[i] || 0n), p);
+  }
+  return polyTrim(res, p);
+}
+
+function polyMul(a, b, p) {
+  if (a.length === 0 || b.length === 0) return [];
+  const res = new Array(a.length + b.length - 1).fill(0n);
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === 0n) continue;
+    for (let j = 0; j < b.length; j++) {
+      res[i + j] = (res[i + j] + a[i] * b[j]) % p;
+    }
+  }
+  return polyTrim(res, p);
+}
+
+function polyDivMod(a, b, p) {
+  a = polyTrim(a, p);
+  b = polyTrim(b, p);
+  const db = b.length - 1;
+  if (a.length - 1 < db) return { q: [], r: a };
+  const invLead = modInv(b[db], p);
+  const r = a.slice();
+  const q = new Array(a.length - db).fill(0n);
+  for (let i = r.length - 1; i >= db; i--) {
+    if (r[i] === 0n) continue;
+    const factor = (r[i] * invLead) % p;
+    q[i - db] = factor;
+    for (let j = 0; j <= db; j++) {
+      r[i - db + j] = mod(r[i - db + j] - factor * b[j], p);
+    }
+  }
+  return { q: polyTrim(q, p), r: polyTrim(r, p) };
+}
+
+function polyMod(a, m, p) {
+  return polyDivMod(a, m, p).r;
+}
+
+function polyPowMod(base, exp, m, p) {
+  let res = [1n];
+  let b = polyMod(base, m, p);
+  while (exp > 0n) {
+    if (exp & 1n) res = polyMod(polyMul(res, b, p), m, p);
+    exp >>= 1n;
+    if (exp > 0n) b = polyMod(polyMul(b, b, p), m, p);
+  }
+  return res;
+}
+
+function polyGcd(a, b, p) {
+  a = polyTrim(a, p);
+  b = polyTrim(b, p);
+  while (b.length > 0) {
+    const r = polyMod(a, b, p);
+    a = b;
+    b = r;
+  }
+  return polyMonic(a, p);
+}
+
+function findRootModP(poly, p) {
+  let f = polyMonic(poly, p);
+  const deg = f.length - 1;
+  if (deg <= 0) return null;
+  if (deg === 1) return mod(-f[0], p);
+  if (deg === 2) {
+    const b = f[1], c = f[0];
+    const disc = mod(b * b - 4n * c, p);
+    const s = tonelliShanks(disc, p);
+    if (s === null) return null;
+    const inv2 = (p + 1n) >> 1n;
+    return mod((-b + s) * inv2, p);
+  }
+  const half = (p - 1n) >> 1n;
+  let a = 1n;
+  while (f.length - 1 > 2) {
+    const base = [mod(a, p), 1n];
+    const pw = polyPowMod(base, half, f, p);
+    const diff = polySub(pw, [1n], p);
+    const g = polyGcd(diff, f, p);
+    const dg = g.length - 1;
+    if (dg > 0 && dg < f.length - 1) {
+      const other = polyDivMod(f, g, p).q;
+      f = dg <= other.length - 1 ? g : polyMonic(other, p);
+    }
+    a += 1n;
+    if (a > 200n) return null;
+  }
+  return findRootModP(f, p);
+}
+
+function ecDouble(P, A, N) {
+  const [X1, Y1, Z1] = P;
+  if (Z1 === 0n || Y1 === 0n) return [0n, 1n, 0n];
+  const Y1sq = (Y1 * Y1) % N;
+  const S = (4n * X1 * Y1sq) % N;
+  const Z1sq = (Z1 * Z1) % N;
+  const Z1_4 = (Z1sq * Z1sq) % N;
+  const M = mod(3n * X1 * X1 + A * Z1_4, N);
+  const X3 = mod(M * M - 2n * S, N);
+  const Y1_4 = (Y1sq * Y1sq) % N;
+  const Y3 = mod(M * (S - X3) - 8n * Y1_4, N);
+  const Z3 = (2n * Y1 * Z1) % N;
+  return [X3, Y3, Z3];
+}
+
+function ecAdd(P, Q, A, N) {
+  const [X1, Y1, Z1] = P;
+  const [X2, Y2, Z2] = Q;
+  if (Z1 === 0n) return Q;
+  if (Z2 === 0n) return P;
+  const Z1sq = (Z1 * Z1) % N;
+  const Z2sq = (Z2 * Z2) % N;
+  const U1 = (X1 * Z2sq) % N;
+  const U2 = (X2 * Z1sq) % N;
+  const S1 = (Y1 * Z2sq % N) * Z2 % N;
+  const S2 = (Y2 * Z1sq % N) * Z1 % N;
+  if (U1 === U2) {
+    if (S1 === S2) return ecDouble(P, A, N);
+    return [0n, 1n, 0n];
+  }
+  const H = mod(U2 - U1, N);
+  const R = mod(S2 - S1, N);
+  const H2 = (H * H) % N;
+  const H3 = (H2 * H) % N;
+  const U1H2 = (U1 * H2) % N;
+  const X3 = mod(R * R - H3 - 2n * U1H2, N);
+  const Y3 = mod(R * (U1H2 - X3) - S1 * H3, N);
+  const Z3 = (H * Z1 % N) * Z2 % N;
+  return [X3, Y3, Z3];
+}
+
+function ecMul(k, P, A, N) {
+  let R = [0n, 1n, 0n];
+  let Q = P;
+  while (k > 0n) {
+    if (k & 1n) R = ecAdd(R, Q, A, N);
+    k >>= 1n;
+    if (k > 0n) Q = ecDouble(Q, A, N);
+  }
+  return R;
+}
+
+function findPointOnCurve(A, B, N, seedStart) {
+  for (let i = 0n; i < 200n; i++) {
+    const x = mod(seedStart + i * 7n, N);
+    const rhs = mod(x * x * x + A * x + B, N);
+    if (rhs === 0n) continue;
+    const y = tonelliShanks(rhs, N);
+    if (y !== null && y !== 0n) return { x, y };
+  }
+  return null;
+}
+
+function findCurvesForD(D, poly, N) {
+  if (D === -3) {
+    const curves = [];
+    let g = 2n;
+    while (jacobi(g, N) !== -1 || modPow(g, (N - 1n) / 3n, N) === 1n) g++;
+    let b = 1n;
+    for (let i = 0; i < 6; i++) {
+      curves.push({ A: 0n, B: b });
+      b = (b * g) % N;
+    }
+    return curves;
+  }
+  if (D === -4) {
+    const curves = [];
+    let g = 2n;
+    while (jacobi(g, N) !== -1) g++;
+    let a = 1n;
+    for (let i = 0; i < 4; i++) {
+      curves.push({ A: a, B: 0n });
+      a = (a * g) % N;
+    }
+    return curves;
+  }
+  const j = findRootModP(poly, N);
+  if (j === null) return [];
+  const den = mod(1728n - j, N);
+  if (den === 0n || j === 0n) return [];
+  const k = (j * modInv(den, N)) % N;
+  const A1 = (3n * k) % N;
+  const B1 = (2n * k) % N;
+  let c = 2n;
+  while (jacobi(c, N) !== -1) c++;
+  const c2 = (c * c) % N;
+  const c3 = (c2 * c) % N;
+  return [
+    { A: A1, B: B1 },
+    { A: (A1 * c2) % N, B: (B1 * c3) % N }
+  ];
+}
+
+function buildWitness(entry, m, q, N) {
+  const curves = findCurvesForD(entry.D, entry.poly, N);
+  const k = m / q;
+  for (const { A, B } of curves) {
+    const disc = mod(4n * A * A * A + 27n * B * B, N);
+    if (gcd(disc, N) !== 1n) continue;
+    for (let trial = 1n; trial <= 6n; trial++) {
+      const pt = findPointOnCurve(A, B, N, trial * 37n + 3n);
+      if (!pt) continue;
+      const P = [pt.x, pt.y, 1n];
+      const Q = ecMul(k, P, A, N);
+      if (Q[2] === 0n) continue;
+      if (gcd(Q[2], N) !== 1n) continue;
+      const R = ecMul(q, Q, A, N);
+      if (R[2] === 0n) {
+        return {
+          N: N.toString(),
+          D: entry.D,
+          m: m.toString(),
+          q: q.toString(),
+          A: A.toString(),
+          B: B.toString(),
+          x: pt.x.toString(),
+          y: pt.y.toString()
+        };
+      } else {
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+function ecppStep(N, onProgress) {
+  const cands = [];
+  let discHits = 0;
+
+  // Pass 1: Lazy Cornacchia + fast trial division (first 1229 primes, up to 10,000)
+  for (let idx = 0; idx < HILBERT_TABLE.length; idx++) {
+    const entry = HILBERT_TABLE[idx];
+    if (N <= BigInt(-entry.D)) continue;
+    const sol = cornacchia(entry.D, N);
+    if (!sol) continue;
+    discHits++;
+    const { u, v } = sol;
+    const ms = [];
+    if (entry.D === -3) {
+      ms.push(N + 1n + u, N + 1n - u);
+      const a = (u + 3n * v) >> 1n;
+      const b = (u - 3n * v) >> 1n;
+      ms.push(N + 1n + a, N + 1n - a, N + 1n + b, N + 1n - b);
+    } else if (entry.D === -4) {
+      ms.push(N + 1n + u, N + 1n - u, N + 1n + 2n * v, N + 1n - 2n * v);
+    } else {
+      ms.push(N + 1n + u, N + 1n - u);
+    }
+    for (const m of ms) {
+      if (m <= 0n) continue;
+      const cand = { entry, m, rem: m, dead: false };
+      const q = stripSmallPrimes(cand, N, 0, 1229);
+      if (q) {
+        if (onProgress) onProgress({ D: entry.D, msg: `Pass 1 命中 D=${entry.D} (h=${entry.h})，构造曲线与见证点...` });
+        const w = buildWitness(entry, m, q, N);
+        if (w) return w;
+      }
+      if (!cand.dead) cands.push(cand);
+    }
+  }
+
+  // Pass 2: Full trial division up to 100,000
+  if (onProgress) onProgress({ D: null, msg: `Pass 2 (试除至 100,000)，扫描 ${discHits} 个判别式 / ${cands.length} 个候选群阶...` });
+  for (const cand of cands) {
+    if (cand.dead) continue;
+    const q = stripSmallPrimes(cand, N, 1229, SMALL_PRIMES.length);
+    if (q) {
+      if (onProgress) onProgress({ D: cand.entry.D, msg: `Pass 2 命中 D=${cand.entry.D} (h=${cand.entry.h})，构造曲线与见证点...` });
+      const w = buildWitness(cand.entry, cand.m, q, N);
+      if (w) return w;
+    }
+  }
+
+  // Pass 3: Pollard-Brent Rho (fast 2,500 iters)
+  if (onProgress) onProgress({ D: null, msg: `Pass 3 (Pollard-Brent Rho 快速分解)，扫描剩余候选群阶...` });
+  for (const cand of cands) {
+    if (cand.dead) continue;
+    for (let rep = 0; rep < 4 && !cand.dead; rep++) {
+      const f = pollardBrent(cand.rem, 2500);
+      if (!f) break;
+      const q = applyFactorToCand(cand, N, f);
+      if (q) {
+        if (onProgress) onProgress({ D: cand.entry.D, msg: `Pass 3 (Rho) 命中 D=${cand.entry.D}，构造曲线与见证点...` });
+        const w = buildWitness(cand.entry, cand.m, q, N);
+        if (w) return w;
+      }
+    }
+  }
+
+  // Pass 4: Pollard p-1 (Stage 1, B1 = 15,000)
+  if (onProgress) onProgress({ D: null, msg: `Pass 4 (Pollard p-1, B1=15000)，搜寻平滑阶因子...` });
+  for (const cand of cands) {
+    if (cand.dead) continue;
+    const f = pollardPMinus1(cand.rem, 15000);
+    if (f) {
+      const q = applyFactorToCand(cand, N, f);
+      if (q) {
+        if (onProgress) onProgress({ D: cand.entry.D, msg: `Pass 4 (p-1) 命中 D=${cand.entry.D}，构造曲线与见证点...` });
+        const w = buildWitness(cand.entry, cand.m, q, N);
+        if (w) return w;
+      }
+    }
+  }
+
+  // Pass 5: Deeper Pollard-Brent Rho (15,000 iters)
+  if (onProgress) onProgress({ D: null, msg: `Pass 5 (深度 Pollard-Brent Rho, 15000 步)...` });
+  for (const cand of cands) {
+    if (cand.dead) continue;
+    for (let rep = 0; rep < 4 && !cand.dead; rep++) {
+      const f = pollardBrent(cand.rem, 15000);
+      if (!f) break;
+      const q = applyFactorToCand(cand, N, f);
+      if (q) {
+        if (onProgress) onProgress({ D: cand.entry.D, msg: `Pass 5 (深度 Rho) 命中 D=${cand.entry.D}，构造曲线与见证点...` });
+        const w = buildWitness(cand.entry, cand.m, q, N);
+        if (w) return w;
+      }
+    }
+  }
+
+  // Pass 6+: Progressive Montgomery ECM rounds (accumulating factors on cand.rem)
+  const ecmRounds = [
+    { B1: 2000, curves: 6, sigmaBase: 11n },
+    { B1: 6000, curves: 10, sigmaBase: 101n },
+    { B1: 20000, curves: 15, sigmaBase: 503n },
+    { B1: 50000, curves: 25, sigmaBase: 1009n }
+  ];
+  for (let rIdx = 0; rIdx < ecmRounds.length; rIdx++) {
+    const rd = ecmRounds[rIdx];
+    const alive = cands.filter(c => !c.dead);
+    if (alive.length === 0) break;
+    if (onProgress) onProgress({ D: null, msg: `Pass ${6 + rIdx} (Montgomery ECM B1=${rd.B1}, ${rd.curves}条曲线/候选)，活跃候选 ${alive.length} 个...` });
+    for (let cCurve = 0; cCurve < rd.curves; cCurve++) {
+      const sigma = rd.sigmaBase + BigInt(cCurve * 7);
+      for (const cand of alive) {
+        if (cand.dead) continue;
+        const f = ecmStage1(cand.rem, rd.B1, sigma);
+        if (f) {
+          const q = applyFactorToCand(cand, N, f);
+          if (q) {
+            if (onProgress) onProgress({ D: cand.entry.D, msg: `ECM (B1=${rd.B1}) 命中 D=${cand.entry.D}，构造曲线与见证点...` });
+            const w = buildWitness(cand.entry, cand.m, q, N);
+            if (w) return w;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+  </script>
+
+  <script>
+    // Load core engine into main window (for Verifier + fallback runner)
+    const CORE_SOURCE = document.getElementById('ecpp-core-source').textContent;
+    (0, eval)(CORE_SOURCE);
+
+    // ==================== EXPRESSION PARSER (Supports 3^{2009}+114514, !, #, 0x...) ====================
+    function parseBigExpression(raw) {
+      const src = raw.replace(/\s+/g, '').replace(/_/g, '').replace(/\*\*/g, '^');
+      if (!src) throw new Error('请输入整数或数学表达式');
+      // Tokenize
+      const tokens = [];
+      let i = 0;
+      while (i < src.length) {
+        const ch = src[i];
+        if (ch === '0' && (src[i + 1] === 'x' || src[i + 1] === 'X')) {
+          let j = i + 2;
+          while (j < src.length && /[0-9a-fA-F]/.test(src[j])) j++;
+          if (j === i + 2) throw new Error('无效的十六进制字面量');
+          tokens.push({ type: 'NUM', val: BigInt(src.slice(i, j)) });
+          i = j;
+        } else if (/[0-9]/.test(ch)) {
+          let j = i;
+          while (j < src.length && /[0-9]/.test(src[j])) j++;
+          tokens.push({ type: 'NUM', val: BigInt(src.slice(i, j)) });
+          i = j;
+        } else if ('+-*/%^!#(){}'.includes(ch)) {
+          tokens.push({ type: ch, val: ch });
+          i++;
+        } else {
+          throw new Error(`不支持的字符: "${ch}"`);
+        }
+      }
+
+      let pos = 0;
+      const peek = () => tokens[pos];
+      const consume = (t) => {
+        const tok = tokens[pos];
+        if (!tok || (t && tok.type !== t)) throw new Error(`语法错误，预期 "${t}"`);
+        pos++;
+        return tok;
+      };
+
+      function parseExpr() {
+        let left = parseTerm();
+        while (peek() && (peek().type === '+' || peek().type === '-')) {
+          const op = consume().type;
+          const right = parseTerm();
+          left = op === '+' ? left + right : left - right;
+        }
+        return left;
+      }
+
+      function parseTerm() {
+        let left = parseUnary();
+        while (peek() && (peek().type === '*' || peek().type === '/' || peek().type === '%')) {
+          const op = consume().type;
+          const right = parseUnary();
+          if (op === '*') left = left * right;
+          else if (op === '/') {
+            if (right === 0n) throw new Error('除数不能为 0');
+            left = left / right;
+          } else {
+            if (right === 0n) throw new Error('取模除数不能为 0');
+            left = left % right;
+          }
+        }
+        return left;
+      }
+
+      function parseUnary() {
+        if (peek() && peek().type === '+') { consume(); return parseUnary(); }
+        if (peek() && peek().type === '-') { consume(); return -parseUnary(); }
+        return parsePower();
+      }
+
+      function parsePower() {
+        let base = parsePostfix();
+        if (peek() && peek().type === '^') {
+          consume('^');
+          const exp = parseUnary();
+          if (exp < 0n) throw new Error('暂不支持负整数指数');
+          // Guard against astronomical memory blowup (~15000 decimal digits cap)
+          if (base !== 0n && base !== 1n && base !== -1n) {
+            const absBase = base < 0n ? -base : base;
+            const estBits = Number(exp) * (absBase.toString(2).length);
+            if (!Number.isFinite(estBits) || estBits > 60000) {
+              throw new Error('数值过大（超过 60,000 二进制位上限），请减小指数');
+            }
+          }
+          return bigPow(base, exp);
+        }
+        return base;
+      }
+
+      function parsePostfix() {
+        let val = parsePrimary();
+        while (peek() && (peek().type === '!' || peek().type === '#')) {
+          const op = consume().type;
+          if (op === '!') {
+            if (val < 0n || val > 5000n) throw new Error('阶乘范围仅支持 0! 至 5000!');
+            let res = 1n;
+            for (let k = 2n; k <= val; k++) res *= k;
+            val = res;
+          } else {
+            if (val < 0n || val > 10000n) throw new Error('素数阶乘范围仅支持 0# 至 10000#');
+            let res = 1n;
+            for (const p of SMALL_PRIMES) {
+              if (p > val) break;
+              res *= p;
+            }
+            val = res;
+          }
+        }
+        return val;
+      }
+
+      function parsePrimary() {
+        const tok = peek();
+        if (!tok) throw new Error('表达式不完整');
+        if (tok.type === 'NUM') { consume(); return tok.val; }
+        if (tok.type === '(') {
+          consume('(');
+          const v = parseExpr();
+          consume(')');
+          return v;
+        }
+        if (tok.type === '{') {
+          consume('{');
+          const v = parseExpr();
+          consume('}');
+          return v;
+        }
+        throw new Error(`意外的符号: "${tok.val}"`);
+      }
+
+      function bigPow(base, exp) {
+        let res = 1n;
+        let b = base;
+        let e = exp;
+        while (e > 0n) {
+          if (e & 1n) res *= b;
+          e >>= 1n;
+          if (e > 0n) b *= b;
+        }
+        return res;
+      }
+
+      const result = parseExpr();
+      if (pos < tokens.length) throw new Error(`表达式尾部存在多余符号: "${tokens[pos].val}"`);
+      return result;
+    }
+
+    // ==================== STATE ====================
+    const state = {
+      running: false,
+      worker: null,
+      cancelFallback: false,
+      startTime: 0,
+      timerId: null,
+      expr: '10^{50}+151',
+      N: null,
+      status: 'IDLE', // IDLE | RUNNING | PROVEN_PRIME | COMPOSITE | PRP | PARTIAL | FAILED
+      chain: [],
+      basePrime: null,
+      elapsedMs: 0,
+      certText: '',
+      showFullN: false,
+      chart: null
+    };
+
+    // ==================== DOM REFS ====================
+    const el = {
+      navProver: document.getElementById('nav-prover'),
+      navVerifier: document.getElementById('nav-verifier'),
+      navAbout: document.getElementById('nav-about'),
+      viewProver: document.getElementById('view-prover'),
+      viewVerifier: document.getElementById('view-verifier'),
+      viewAbout: document.getElementById('view-about'),
+      exprInput: document.getElementById('expr-input'),
+      btnProve: document.getElementById('btn-prove'),
+      btnMr: document.getElementById('btn-mr'),
+      btnStop: document.getElementById('btn-stop'),
+      parsedDigits: document.getElementById('parsed-digits'),
+      parsedBits: document.getElementById('parsed-bits'),
+      parsedValue: document.getElementById('parsed-value'),
+      parsedError: document.getElementById('parsed-error'),
+      btnToggleFullN: document.getElementById('btn-toggle-full-n'),
+      largeNHint: document.getElementById('large-n-hint'),
+      statusBadge: document.getElementById('status-badge'),
+      statusDetail: document.getElementById('status-detail'),
+      kpiSteps: document.getElementById('kpi-steps'),
+      kpiCurDigits: document.getElementById('kpi-cur-digits'),
+      kpiDisc: document.getElementById('kpi-disc'),
+      kpiElapsed: document.getElementById('kpi-elapsed'),
+      btnExportCert: document.getElementById('btn-export-cert'),
+      btnSendVerify: document.getElementById('btn-send-verify'),
+      btnCopyCert: document.getElementById('btn-copy-cert'),
+      chartBadge: document.getElementById('chart-badge'),
+      logContainer: document.getElementById('log-container'),
+      btnClearLog: document.getElementById('btn-clear-log'),
+      chainTbody: document.getElementById('chain-tbody'),
+      certFileInput: document.getElementById('cert-file-input'),
+      btnLoadLatestCert: document.getElementById('btn-load-latest-cert'),
+      btnRunVerify: document.getElementById('btn-run-verify'),
+      certTextarea: document.getElementById('cert-textarea'),
+      verifySummary: document.getElementById('verify-summary'),
+      verifyStepsList: document.getElementById('verify-steps-list'),
+      toast: document.getElementById('toast'),
+      toastMsg: document.getElementById('toast-msg')
+    };
+
+    let toastTimer = null;
+    function showToast(msg) {
+      el.toastMsg.textContent = msg;
+      el.toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2800);
+    }
+
+    function addLog(msg, tone = 'info') {
+      const colors = {
+        info: 'text-slate-300',
+        success: 'text-emerald-400',
+        warn: 'text-amber-300',
+        error: 'text-rose-400',
+        dim: 'text-slate-500'
+      };
+      const div = document.createElement('div');
+      const now = new Date();
+      const ts = now.toTimeString().slice(0, 8);
+      div.className = colors[tone] || colors.info;
+      div.textContent = `[${ts}] ${msg}`;
+      el.logContainer.appendChild(div);
+      el.logContainer.scrollTop = el.logContainer.scrollHeight;
+    }
+
+    function shortNum(str, head = 14, tail = 10) {
+      if (str.length <= head + tail + 3) return str;
+      return `${str.slice(0, head)}…${str.slice(-tail)}`;
+    }
+
+    // ==================== TABS ====================
+    function switchTab(tab) {
+      const tabs = {
+        prover: [el.navProver, el.viewProver],
+        verifier: [el.navVerifier, el.viewVerifier],
+        about: [el.navAbout, el.viewAbout]
+      };
+      for (const [key, [btn, view]] of Object.entries(tabs)) {
+        if (key === tab) {
+          btn.className = 'px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition tab-active flex items-center gap-1.5';
+          view.classList.remove('hidden');
+        } else {
+          btn.className = 'px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition text-slate-300 hover:text-white hover:bg-slate-700 flex items-center gap-1.5';
+          view.classList.add('hidden');
+        }
+      }
+    }
+
+    el.navProver.addEventListener('click', () => switchTab('prover'));
+    el.navVerifier.addEventListener('click', () => switchTab('verifier'));
+    el.navAbout.addEventListener('click', () => switchTab('about'));
+
+    // ==================== EXPRESSION PREVIEW ====================
+    function updateExpressionPreview() {
+      state.expr = el.exprInput.value.trim();
+      try {
+        const val = parseBigExpression(state.expr);
+        state.N = val;
+        const s = val.toString();
+        const digits = val < 0n ? s.length - 1 : s.length;
+        const bits = val === 0n ? 1 : (val < 0n ? (-val).toString(2).length : val.toString(2).length);
+        el.parsedDigits.textContent = `${digits} 位十进制`;
+        el.parsedBits.textContent = `${bits} bits`;
+        el.parsedError.classList.add('hidden');
+        if (s.length > 160) {
+          el.btnToggleFullN.classList.remove('hidden');
+          el.parsedValue.textContent = state.showFullN ? s : `${s.slice(0, 72)} ... (${digits} digits) ... ${s.slice(-48)}`;
+          el.btnToggleFullN.textContent = state.showFullN ? '收起完整数值' : '展开完整数值';
+        } else {
+          el.btnToggleFullN.classList.add('hidden');
+          el.parsedValue.textContent = s;
+        }
+        if (digits >= 180) {
+          el.largeNHint.classList.remove('hidden');
+        } else {
+          el.largeNHint.classList.add('hidden');
+        }
+        el.btnProve.disabled = state.running || val < 2n;
+        el.btnMr.disabled = state.running || val < 2n;
+      } catch (err) {
+        state.N = null;
+        el.parsedDigits.textContent = '解析失败';
+        el.parsedBits.textContent = '—';
+        el.parsedValue.textContent = '';
+        el.parsedError.textContent = err.message;
+        el.parsedError.classList.remove('hidden');
+        el.btnToggleFullN.classList.add('hidden');
+        el.largeNHint.classList.add('hidden');
+        el.btnProve.disabled = true;
+        el.btnMr.disabled = true;
+      }
+    }
+
+    el.exprInput.addEventListener('input', () => {
+      state.showFullN = false;
+      updateExpressionPreview();
+    });
+
+    el.btnToggleFullN.addEventListener('click', () => {
+      state.showFullN = !state.showFullN;
+      updateExpressionPreview();
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (state.running) stopProver();
+        el.exprInput.value = btn.dataset.expr;
+        state.showFullN = false;
+        updateExpressionPreview();
+        showToast(`已载入示例: ${btn.dataset.expr}`);
+      });
+    });
+
+    // ==================== CHART ====================
+    function initChart() {
+      const ctx = document.getElementById('descent-chart').getContext('2d');
+      state.chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: ['Step 0'],
+          datasets: [{
+            label: '当前待证数 Nᵢ 位数',
+            data: [0],
+            borderColor: '#2563eb',
+            backgroundColor: 'rgba(37, 99, 235, 0.10)',
+            borderWidth: 2.5,
+            pointRadius: 4,
+            pointBackgroundColor: '#2563eb',
+            fill: true,
+            tension: 0.25
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.parsed.y} 位十进制`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: '十进制位数', font: { size: 11 } },
+              grid: { color: '#f1f5f9' }
+            },
+            x: {
+              grid: { display: false }
+            }
+          }
+        }
+      });
+    }
+
+    function updateChart() {
+      if (!state.chart || !state.N) return;
+      const labels = ['N₀'];
+      const data = [state.N.toString().length];
+      state.chain.forEach((step, idx) => {
+        labels.push(`q${idx + 1}`);
+        data.push(step.q.length);
+      });
+      state.chart.data.labels = labels;
+      state.chart.data.datasets[0].data = data;
+      state.chart.update('none');
+      el.chartBadge.textContent = `${data[0]}d → ${data[data.length - 1]}d`;
+    }
+
+    // ==================== STATUS & CHAIN RENDER ====================
+    function setStatus(kind, label, detail) {
+      state.status = kind;
+      const styles = {
+        IDLE: ['bg-slate-100 text-slate-700', 'bg-slate-400'],
+        RUNNING: ['bg-blue-50 text-blue-700 border border-blue-200', 'bg-blue-500 animate-pulse'],
+        PROVEN_PRIME: ['bg-emerald-50 text-emerald-700 border border-emerald-200', 'bg-emerald-500'],
+        COMPOSITE: ['bg-rose-50 text-rose-700 border border-rose-200', 'bg-rose-500'],
+        PRP: ['bg-amber-50 text-amber-800 border border-amber-200', 'bg-amber-500'],
+        PARTIAL: ['bg-amber-50 text-amber-800 border border-amber-200', 'bg-amber-500'],
+        FAILED: ['bg-rose-50 text-rose-700 border border-rose-200', 'bg-rose-500']
+      };
+      const [pillCls, dotCls] = styles[kind] || styles.IDLE;
+      el.statusBadge.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${pillCls}`;
+      el.statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full ${dotCls}"></span>${label}`;
+      el.statusDetail.textContent = detail;
+    }
+
+    function renderChainTable() {
+      if (state.chain.length === 0 && !state.basePrime) {
+        el.chainTbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-slate-400 font-sans">尚未生成证明链。点击“开始 ECPP 证明”后将实时显示每一步椭圆曲线见证数据。</td></tr>`;
+        return;
+      }
+      const rows = [];
+      state.chain.forEach((step, idx) => {
+        const nLen = step.N.length;
+        const qLen = step.q.length;
+        const drop = nLen - qLen;
+        rows.push(`
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-2.5 px-4 font-semibold text-slate-700">#${idx + 1}</td>
+            <td class="py-2.5 px-4 text-slate-800">${shortNum(step.N, 10, 8)} <span class="text-slate-400">(${nLen}d)</span></td>
+            <td class="py-2.5 px-4"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">${step.D}</span></td>
+            <td class="py-2.5 px-4 text-emerald-700">${shortNum(step.q, 10, 8)} <span class="text-slate-400">(${qLen}d)</span></td>
+            <td class="py-2.5 px-4 text-slate-600">-${drop} 位</td>
+            <td class="py-2.5 px-4 text-right">
+              <button type="button" class="toggle-step-btn text-blue-600 hover:text-blue-800 font-sans font-medium" data-idx="${idx}">展开参数</button>
+            </td>
+          </tr>
+          <tr id="step-detail-${idx}" class="hidden bg-slate-50/80">
+            <td colspan="6" class="px-5 py-3 text-xs font-mono text-slate-700 space-y-1.5 bigint-wrap">
+              <div><span class="text-slate-400">N  =</span> ${step.N}</div>
+              <div><span class="text-slate-400">m  =</span> ${step.m}</div>
+              <div><span class="text-slate-400">q  =</span> ${step.q}</div>
+              <div><span class="text-slate-400">A  =</span> ${step.A}</div>
+              <div><span class="text-slate-400">B  =</span> ${step.B}</div>
+              <div><span class="text-slate-400">Px =</span> ${step.x}</div>
+              <div><span class="text-slate-400">Py =</span> ${step.y}</div>
+            </td>
+          </tr>
+        `);
+      });
+      if (state.basePrime) {
+        rows.push(`
+          <tr class="bg-emerald-50/60">
+            <td class="py-2.5 px-4 font-semibold text-emerald-800">Base</td>
+            <td class="py-2.5 px-4 text-emerald-900 font-semibold bigint-wrap" colspan="3">${state.basePrime} <span class="text-emerald-600 font-normal">(${state.basePrime.length}d · 确定性 13 基 Miller-Rabin 证毕)</span></td>
+            <td class="py-2.5 px-4 text-emerald-700 font-sans font-semibold" colspan="2">Q.E.D. 证毕</td>
+          </tr>
+        `);
+      }
+      el.chainTbody.innerHTML = rows.join('');
+    }
+
+    el.chainTbody.addEventListener('click', (e) => {
+      const btn = e.target.closest('.toggle-step-btn');
+      if (!btn) return;
+      const idx = btn.dataset.idx;
+      const row = document.getElementById(`step-detail-${idx}`);
+      if (!row) return;
+      const isHidden = row.classList.toggle('hidden');
+      btn.textContent = isHidden ? '展开参数' : '收起参数';
+    });
+
+    // ==================== CERT.TXT FORMATTER ====================
+    function buildCertText() {
+      if (!state.N) return '';
+      const lines = [
+        '[ECPP.Certificate]',
+        'Version=1.0',
+        'Generator=ECPP.js (Browser Atkin-Morain Elliptic Curve Primality Prover)',
+        `Timestamp=${new Date().toISOString()}`,
+        `Expression=${state.expr}`,
+        `Status=${state.status}`,
+        `Digits=${state.N.toString().length}`,
+        `Steps=${state.chain.length}`,
+        `ElapsedMs=${Math.round(state.elapsedMs)}`,
+        '',
+        '[Candidate]',
+        `N=${state.N.toString()}`,
+        ''
+      ];
+      state.chain.forEach((step, idx) => {
+        lines.push(`[Step ${idx + 1}]`);
+        lines.push(`N=${step.N}`);
+        lines.push(`D=${step.D}`);
+        lines.push(`m=${step.m}`);
+        lines.push(`q=${step.q}`);
+        lines.push(`A=${step.A}`);
+        lines.push(`B=${step.B}`);
+        lines.push(`Px=${step.x}`);
+        lines.push(`Py=${step.y}`);
+        lines.push('');
+      });
+      if (state.basePrime) {
+        lines.push('[BasePrime]');
+        lines.push(`N=${state.basePrime}`);
+        lines.push('Method=Deterministic Miller-Rabin (13 prime bases, exact for N < 3317044064679887385961981)');
+        lines.push('');
+      }
+      return lines.join('\n');
+    }
+
+    function refreshCertButtons() {
+      const hasCert = state.status === 'PROVEN_PRIME' || (state.chain.length > 0);
+      el.btnExportCert.disabled = !hasCert;
+      el.btnCopyCert.disabled = !hasCert;
+      el.btnSendVerify.disabled = !hasCert;
+      if (hasCert) {
+        state.certText = buildCertText();
+      }
+    }
+
+    // ==================== PROVER EXECUTION (Web Worker + Fallback) ====================
+    function createProverWorker() {
+      const workerCode = `
+        ${CORE_SOURCE}
+        self.onmessage = function(e) {
+          const { type, Nstr } = e.data;
+          const N = BigInt(Nstr);
+          const t0 = Date.now();
+          if (type === 'MR_ONLY') {
+            const sf = checkSmallFactor(N);
+            if (sf.prime === true) {
+              self.postMessage({ event: 'MR_DONE', isPrime: true, exact: true, ms: Date.now() - t0 });
+              return;
+            }
+            if (sf.prime === false) {
+              self.postMessage({ event: 'MR_DONE', isPrime: false, factor: sf.factor ? sf.factor.toString() : null, ms: Date.now() - t0 });
+              return;
+            }
+            const prp = isProbablePrime(N);
+            self.postMessage({ event: 'MR_DONE', isPrime: prp, exact: N < DET_MR_LIMIT, ms: Date.now() - t0 });
+            return;
+          }
+          if (type === 'PROVE') {
+            self.postMessage({ event: 'LOG', tone: 'info', msg: '正在执行小素数试除与 Miller-Rabin 预检...' });
+            const sf = checkSmallFactor(N);
+            if (sf.prime === false) {
+              self.postMessage({ event: 'COMPOSITE', factor: sf.factor ? sf.factor.toString() : null, ms: Date.now() - t0 });
+              return;
+            }
+            if (!isProbablePrime(N)) {
+              self.postMessage({ event: 'COMPOSITE', factor: null, ms: Date.now() - t0 });
+              return;
+            }
+            if (N < DET_MR_LIMIT) {
+              self.postMessage({ event: 'LOG', tone: 'success', msg: 'N < 3.317×10²⁴，已由 13 基确定性 Miller-Rabin 直接严格证毕！' });
+              self.postMessage({ event: 'PROVEN', basePrime: N.toString(), ms: Date.now() - t0 });
+              return;
+            }
+            self.postMessage({ event: 'LOG', tone: 'success', msg: '通过强可能素数预检，开始 Atkin-Morain ECPP 递归降阶证明...' });
+            let cur = N;
+            let stepNo = 0;
+            while (cur >= DET_MR_LIMIT) {
+              stepNo++;
+              self.postMessage({ event: 'STEP_START', stepNo, digits: cur.toString().length });
+              const step = ecppStep(cur, (info) => {
+                self.postMessage({ event: 'PROGRESS', D: info.D, msg: info.msg });
+              });
+              if (!step) {
+                self.postMessage({ event: 'FAILED', msg: '在当前 279 个判别式与 ECM 分解深度下未能找到下一级素因子 q', ms: Date.now() - t0 });
+                return;
+              }
+              self.postMessage({ event: 'STEP_DONE', stepNo, step });
+              cur = BigInt(step.q);
+            }
+            if (!isProbablePrime(cur)) {
+              self.postMessage({ event: 'FAILED', msg: '终端基础数未通过确定性素性校验', ms: Date.now() - t0 });
+              return;
+            }
+            self.postMessage({ event: 'PROVEN', basePrime: cur.toString(), ms: Date.now() - t0 });
+          }
+        };
+      `;
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      const w = new Worker(url);
+      w._blobUrl = url;
+      return w;
+    }
+
+    function stopTimer() {
+      if (state.timerId) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+      }
+    }
+
+    function setRunningUI(running) {
+      state.running = running;
+      el.btnProve.disabled = running || !state.N || state.N < 2n;
+      el.btnMr.disabled = running || !state.N || state.N < 2n;
+      el.btnStop.disabled = !running;
+    }
+
+    function stopProver() {
+      if (state.worker) {
+        state.worker.terminate();
+        if (state.worker._blobUrl) URL.revokeObjectURL(state.worker._blobUrl);
+        state.worker = null;
+      }
+      state.cancelFallback = true;
+      stopTimer();
+      setRunningUI(false);
+      if (state.status === 'RUNNING') {
+        if (state.chain.length > 0) {
+          setStatus('PARTIAL', '已停止（部分证明链）', `已完成 ${state.chain.length} 步降阶，可导出部分 cert.txt`);
+          addLog(`用户中止计算。已保留 ${state.chain.length} 步证明链。`, 'warn');
+        } else {
+          setStatus('IDLE', '已停止', '计算已中止');
+          addLog('用户中止计算。', 'warn');
+        }
+        refreshCertButtons();
+      }
+    }
+
+    function handleWorkerMessage(msg) {
+      if (msg.event === 'LOG') {
+        addLog(msg.msg, msg.tone);
+      } else if (msg.event === 'MR_DONE') {
+        stopTimer();
+        state.elapsedMs = msg.ms;
+        el.kpiElapsed.textContent = (msg.ms / 1000).toFixed(2);
+        setRunningUI(false);
+        if (!msg.isPrime) {
+          const fText = msg.factor ? `（发现小因子 ${msg.factor}）` : '（未通过 Miller-Rabin 检测）';
+          setStatus('COMPOSITE', '合数 COMPOSITE', `快速检测确认合数 ${fText}`);
+          addLog(`判定结果：合数 ${fText}，耗时 ${msg.ms}ms`, 'error');
+        } else if (msg.exact) {
+          state.basePrime = state.N.toString();
+          setStatus('PROVEN_PRIME', '已严格证明为素数', `N < 3.317×10²⁴，13 基确定性 MR 直接证毕 (${msg.ms}ms)`);
+          addLog(`判定结果：确定性素数，耗时 ${msg.ms}ms`, 'success');
+          renderChainTable();
+          refreshCertButtons();
+        } else {
+          setStatus('PRP', '强可能素数 (PRP)', `通过 20 轮 Miller-Rabin 检测 (${msg.ms}ms)，可点击“开始 ECPP 证明”`);
+          addLog(`判定结果：${state.N.toString().length} 位强可能素数 (PRP)，耗时 ${msg.ms}ms`, 'success');
+        }
+      } else if (msg.event === 'STEP_START') {
+        el.kpiCurDigits.textContent = msg.digits;
+        addLog(`第 ${msg.stepNo} 步：寻找 ${msg.digits} 位待证数的 CM 判别式与平滑群阶...`, 'info');
+      } else if (msg.event === 'PROGRESS') {
+        if (msg.D !== null) el.kpiDisc.textContent = `判别式 D: ${msg.D}`;
+        addLog(`  ↳ ${msg.msg}`, 'dim');
+      } else if (msg.event === 'STEP_DONE') {
+        state.chain.push(msg.step);
+        el.kpiSteps.textContent = state.chain.length;
+        el.kpiCurDigits.textContent = msg.step.q.length;
+        el.kpiDisc.textContent = `判别式 D: ${msg.step.D}`;
+        addLog(`第 ${msg.stepNo} 步完成：D=${msg.step.D}，降阶 ${msg.step.N.length}位 → ${msg.step.q.length}位`, 'success');
+        renderChainTable();
+        updateChart();
+        refreshCertButtons();
+      } else if (msg.event === 'COMPOSITE') {
+        stopTimer();
+        state.elapsedMs = msg.ms;
+        el.kpiElapsed.textContent = (msg.ms / 1000).toFixed(2);
+        setRunningUI(false);
+        const fText = msg.factor ? `发现因子 ${msg.factor}` : '未通过 Miller-Rabin 强伪素数检测';
+        setStatus('COMPOSITE', '合数 COMPOSITE', fText);
+        addLog(`判定结果：合数（${fText}），耗时 ${msg.ms}ms`, 'error');
+      } else if (msg.event === 'PROVEN') {
+        stopTimer();
+        state.elapsedMs = msg.ms;
+        state.basePrime = msg.basePrime;
+        el.kpiElapsed.textContent = (msg.ms / 1000).toFixed(2);
+        el.kpiCurDigits.textContent = msg.basePrime.length;
+        setRunningUI(false);
+        setStatus('PROVEN_PRIME', '已严格证明为素数', `共 ${state.chain.length} 步 ECPP 证明链，耗时 ${(msg.ms / 1000).toFixed(2)}s`);
+        addLog(`ECPP 证明完成！共 ${state.chain.length} 步，基础素数 ${msg.basePrime} (${msg.basePrime.length}位)，总耗时 ${msg.ms}ms`, 'success');
+        renderChainTable();
+        updateChart();
+        refreshCertButtons();
+        showToast('ECPP 素性证明完成，可导出 cert.txt！');
+      } else if (msg.event === 'FAILED') {
+        stopTimer();
+        state.elapsedMs = msg.ms;
+        setRunningUI(false);
+        setStatus(state.chain.length > 0 ? 'PARTIAL' : 'FAILED', '搜索未命中', msg.msg);
+        addLog(`证明暂停：${msg.msg}`, 'error');
+        refreshCertButtons();
+      }
+    }
+
+    async function runFallbackAsync(type) {
+      state.cancelFallback = false;
+      const N = state.N;
+      const t0 = Date.now();
+      const tick = () => new Promise(r => setTimeout(r, 15));
+      await tick();
+      if (type === 'MR_ONLY') {
+        const sf = checkSmallFactor(N);
+        if (sf.prime === true) return handleWorkerMessage({ event: 'MR_DONE', isPrime: true, exact: true, ms: Date.now() - t0 });
+        if (sf.prime === false) return handleWorkerMessage({ event: 'MR_DONE', isPrime: false, factor: sf.factor ? sf.factor.toString() : null, ms: Date.now() - t0 });
+        const prp = isProbablePrime(N);
+        return handleWorkerMessage({ event: 'MR_DONE', isPrime: prp, exact: N < DET_MR_LIMIT, ms: Date.now() - t0 });
+      }
+      handleWorkerMessage({ event: 'LOG', tone: 'info', msg: '正在执行小素数试除与 Miller-Rabin 预检...' });
+      await tick();
+      const sf = checkSmallFactor(N);
+      if (sf.prime === false || !isProbablePrime(N)) {
+        return handleWorkerMessage({ event: 'COMPOSITE', factor: sf.factor ? sf.factor.toString() : null, ms: Date.now() - t0 });
+      }
+      if (N < DET_MR_LIMIT) {
+        return handleWorkerMessage({ event: 'PROVEN', basePrime: N.toString(), ms: Date.now() - t0 });
+      }
+      let cur = N;
+      let stepNo = 0;
+      while (cur >= DET_MR_LIMIT) {
+        if (state.cancelFallback) return;
+        stepNo++;
+        handleWorkerMessage({ event: 'STEP_START', stepNo, digits: cur.toString().length });
+        await tick();
+        const step = ecppStep(cur, (info) => handleWorkerMessage({ event: 'PROGRESS', D: info.D, msg: info.msg }));
+        if (state.cancelFallback) return;
+        if (!step) return handleWorkerMessage({ event: 'FAILED', msg: '未找到合适的判别式与素因子 q', ms: Date.now() - t0 });
+        handleWorkerMessage({ event: 'STEP_DONE', stepNo, step });
+        cur = BigInt(step.q);
+        await tick();
+      }
+      handleWorkerMessage({ event: 'PROVEN', basePrime: cur.toString(), ms: Date.now() - t0 });
+    }
+
+    function startJob(type) {
+      if (!state.N || state.N < 2n) {
+        showToast('请输入大于 1 的有效正整数');
+        return;
+      }
+      if (state.running) stopProver();
+      state.chain = [];
+      state.basePrime = null;
+      state.certText = '';
+      state.elapsedMs = 0;
+      state.startTime = Date.now();
+      el.kpiSteps.textContent = '0';
+      el.kpiCurDigits.textContent = state.N.toString().length;
+      el.kpiDisc.textContent = '判别式 D: —';
+      el.kpiElapsed.textContent = '0.00';
+      renderChainTable();
+      updateChart();
+      refreshCertButtons();
+      setRunningUI(true);
+      setStatus('RUNNING', type === 'MR_ONLY' ? '快速检测中...' : 'ECPP 证明中...', `正在处理 ${state.N.toString().length} 位整数`);
+      addLog(`=== 开始任务: ${state.expr} (${state.N.toString().length} 位) ===`, 'info');
+
+      state.timerId = setInterval(() => {
+        el.kpiElapsed.textContent = ((Date.now() - state.startTime) / 1000).toFixed(2);
+      }, 100);
+
+      try {
+        state.worker = createProverWorker();
+        state.worker.onmessage = (e) => handleWorkerMessage(e.data);
+        state.worker.onerror = (err) => {
+          addLog(`Worker 异常 (${err.message})，切换主线程模式...`, 'warn');
+          state.worker = null;
+          runFallbackAsync(type);
+        };
+        state.worker.postMessage({ type, Nstr: state.N.toString() });
+      } catch (e) {
+        addLog('使用主线程异步模式运行...', 'dim');
+        runFallbackAsync(type);
+      }
+    }
+
+    el.btnProve.addEventListener('click', () => startJob('PROVE'));
+    el.btnMr.addEventListener('click', () => startJob('MR_ONLY'));
+    el.btnStop.addEventListener('click', stopProver);
+    el.btnClearLog.addEventListener('click', () => {
+      el.logContainer.innerHTML = '<div class="text-slate-500">[系统] 日志已清空。</div>';
+    });
+
+    // ==================== EXPORT / COPY / SEND TO VERIFIER ====================
+    el.btnExportCert.addEventListener('click', () => {
+      const text = buildCertText();
+      if (!text) return;
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cert.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('已导出 cert.txt');
+    });
+
+    el.btnCopyCert.addEventListener('click', async () => {
+      const text = buildCertText();
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('已复制 cert.txt 内容到剪贴板');
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('已复制 cert.txt 内容到剪贴板');
+      }
+    });
+
+    el.btnSendVerify.addEventListener('click', () => {
+      const text = buildCertText();
+      if (!text) return;
+      el.certTextarea.value = text;
+      switchTab('verifier');
+      runCertificateVerification();
+    });
+
+    // ==================== INDEPENDENT VERIFIER ====================
+    function parseCertText(text) {
+      const sections = [];
+      let current = null;
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+        const m = line.match(/^\[(.+)\]$/);
+        if (m) {
+          current = { name: m[1].trim(), data: {} };
+          sections.push(current);
+        } else if (current) {
+          const eq = line.indexOf('=');
+          if (eq > 0) {
+            const k = line.slice(0, eq).trim();
+            const v = line.slice(eq + 1).trim();
+            current.data[k] = v;
+          }
+        }
+      }
+      const steps = [];
+      let candidateN = null;
+      let basePrime = null;
+      for (const sec of sections) {
+        if (sec.name === 'Candidate' && sec.data.N) candidateN = BigInt(sec.data.N);
+        else if (sec.name.startsWith('Step ')) {
+          steps.push({
+            label: sec.name,
+            N: BigInt(sec.data.N),
+            D: sec.data.D ? Number(sec.data.D) : null,
+            m: BigInt(sec.data.m),
+            q: BigInt(sec.data.q),
+            A: BigInt(sec.data.A),
+            B: BigInt(sec.data.B),
+            x: BigInt(sec.data.Px),
+            y: BigInt(sec.data.Py)
+          });
+        } else if (sec.name === 'BasePrime' && sec.data.N) {
+          basePrime = BigInt(sec.data.N);
+        }
+      }
+      return { candidateN, steps, basePrime };
+    }
+
+    function runCertificateVerification() {
+      const text = el.certTextarea.value.trim();
+      if (!text) {
+        showToast('请先粘贴或导入 cert.txt 内容');
+        return;
+      }
+      const t0 = performance.now();
+      let parsed;
+      try {
+        parsed = parseCertText(text);
+      } catch (err) {
+        el.verifySummary.className = 'mt-4 p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm';
+        el.verifySummary.textContent = `证书解析失败：${err.message}`;
+        el.verifySummary.classList.remove('hidden');
+        el.verifyStepsList.innerHTML = '';
+        return;
+      }
+
+      const { candidateN, steps, basePrime } = parsed;
+      if (!candidateN && steps.length === 0 && !basePrime) {
+        el.verifySummary.className = 'mt-4 p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm';
+        el.verifySummary.textContent = '未检测到有效的 [Step] 或 [BasePrime] 字段，请检查 cert.txt 格式。';
+        el.verifySummary.classList.remove('hidden');
+        el.verifyStepsList.innerHTML = '';
+        return;
+      }
+
+      const results = [];
+      let allValid = true;
+      let isPartial = !basePrime;
+
+      if (candidateN && steps.length > 0 && steps[0].N !== candidateN) {
+        allValid = false;
+        results.push({ ok: false, title: '头部校验', detail: '[Candidate] N 与 [Step 1] N 不一致' });
+      }
+
+      for (let i = 0; i < steps.length; i++) {
+        const st = steps[i];
+        const errs = [];
+        if (st.m % st.q !== 0n) errs.push('q 不整除 m');
+        if (!meetsBound(st.q, st.N)) errs.push('不满足 q < N 且 q > (N^(1/4)+1)^2');
+        const disc = mod(4n * st.A * st.A * st.A + 27n * st.B * st.B, st.N);
+        if (gcd(disc, st.N) !== 1n) errs.push('判别式 4A³+27B² 与 N 不互素');
+        const onCurve = mod(st.y * st.y - (st.x * st.x * st.x + st.A * st.x + st.B), st.N);
+        if (onCurve !== 0n) errs.push('点 P 不在曲线上');
+        if (errs.length === 0) {
+          const P = [st.x, st.y, 1n];
+          const Q = ecMul(st.m / st.q, P, st.A, st.N);
+          if (Q[2] === 0n || gcd(Q[2], st.N) !== 1n) errs.push('[m/q]P 为无穷远点或 Z 与 N 不互素');
+          else {
+            const R = ecMul(st.q, Q, st.A, st.N);
+            if (R[2] !== 0n) errs.push('[q]([m/q]P) ≠ O');
+          }
+        }
+        const nextN = i + 1 < steps.length ? steps[i + 1].N : basePrime;
+        if (nextN && st.q !== nextN) errs.push('与下一步 N 链式衔接不匹配');
+
+        const ok = errs.length === 0;
+        if (!ok) allValid = false;
+        results.push({
+          ok,
+          title: `${st.label} (N: ${st.N.toString().length}位 → q: ${st.q.toString().length}位, D=${st.D ?? '?'})`,
+          detail: ok ? '全部 6 项 Goldwasser–Kilian 条件验证通过' : `失败：${errs.join('；')}`
+        });
+      }
+
+      if (basePrime) {
+        const baseOk = basePrime < DET_MR_LIMIT && isProbablePrime(basePrime);
+        if (!baseOk) allValid = false;
+        results.push({
+          ok: baseOk,
+          title: `BasePrime (${basePrime.toString().length}位)`,
+          detail: baseOk
+            ? `N = ${basePrime.toString()} < 3.317×10²⁴，13 基确定性 Miller-Rabin 验证通过`
+            : '基础素数超过确定性界限或为合数'
+        });
+      }
+
+      const ms = (performance.now() - t0).toFixed(1);
+      if (allValid && !isPartial) {
+        el.verifySummary.className = 'mt-4 p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-sm font-medium';
+        el.verifySummary.innerHTML = `<strong>验证通过（VALID COMPLETE PROOF）：</strong> 完整 ${steps.length} 步证明链与基础素数全部通过数学校验，耗时 ${ms} ms。`;
+      } else if (allValid && isPartial) {
+        el.verifySummary.className = 'mt-4 p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-sm font-medium';
+        el.verifySummary.innerHTML = `<strong>部分证明链有效（PARTIAL）：</strong> 已有的 ${steps.length} 步全部通过校验，但缺少 [BasePrime] 终端素数，耗时 ${ms} ms。`;
+      } else {
+        el.verifySummary.className = 'mt-4 p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-900 text-sm font-medium';
+        el.verifySummary.innerHTML = `<strong>验证失败（INVALID）：</strong> 存在未通过校验的步骤，请查看下方明细（耗时 ${ms} ms）。`;
+      }
+      el.verifySummary.classList.remove('hidden');
+
+      el.verifyStepsList.innerHTML = results.map(r => `
+        <div class="p-3 rounded-xl border flex items-start gap-2.5 text-xs ${r.ok ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900' : 'bg-rose-50/50 border-rose-200 text-rose-900'}">
+          <span class="font-bold mt-0.5">${r.ok ? '✓' : '✕'}</span>
+          <div>
+            <div class="font-mono font-semibold">${r.title}</div>
+            <div class="mt-0.5 opacity-85">${r.detail}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    el.btnRunVerify.addEventListener('click', runCertificateVerification);
+    el.btnLoadLatestCert.addEventListener('click', () => {
+      const text = buildCertText();
+      if (!text) {
+        showToast('当前尚未生成证书，请先在“素性证明”页运行一次证明');
+        return;
+      }
+      el.certTextarea.value = text;
+      showToast('已载入当前生成的证书');
+    });
+
+    el.certFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        el.certTextarea.value = reader.result;
+        showToast(`已导入 ${file.name}`);
+        runCertificateVerification();
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // ==================== INIT ====================
+    lucide.createIcons();
+    initChart();
+    updateExpressionPreview();
+  </script>
+</body>
+</html>
