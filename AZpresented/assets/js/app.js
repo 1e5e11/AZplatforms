@@ -2509,6 +2509,9 @@
         : '') +
       '<label class="check"><input type="checkbox" data-log-errors' +
       (state.logsErrorsOnly ? ' checked' : '') + '>' + L('只看错误', 'Errors only') + '</label>' +
+      (state.logFile
+        ? '<button class="op" data-action="logs-download">' + L('下载', 'Download') + '</button>'
+        : '') +
       '<button class="op" data-action="logs-refresh">' + L('刷新', 'Refresh') + '</button>' +
       '</div></div>' +
       '<div class="log-list">' + rows + '</div>'
@@ -2523,6 +2526,50 @@
     state.logsFiles = data.files || [];
     state.logFile = data.file || '';
     state.logsEntries = data.entries || [];
+  }
+
+  async function downloadLog() {
+    if (!state.logFile) return;
+    try {
+      setStatus(L('正在下载日志…', 'Downloading log…'));
+      var headers = {};
+      if (state.token) headers.Authorization = 'Bearer ' + state.token;
+      var response;
+      try {
+        response = await fetch(API + '/admin/logs/download?file=' + encodeURIComponent(state.logFile), {
+          headers: headers,
+          cache: 'no-store'
+        });
+      } catch (e) {
+        throw new ApiError(0, L('无法连接服务器，请检查网络', 'Cannot reach the server. Check your connection.'));
+      }
+      if (!response.ok) {
+        var text = await response.text();
+        var error = {};
+        if (text) {
+          try {
+            error = JSON.parse(text);
+          } catch (e) {
+            error = {};
+          }
+        }
+        throw new ApiError(response.status, translateServerError(error.error) ||
+          L('下载失败（' + response.status + '）', 'Download failed (' + response.status + ')'));
+      }
+      var blob = await response.blob();
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      var filename = state.logFile.replace(/\.gz$/, '');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      setStatus(L('已下载 ' + filename, 'Downloaded ' + filename));
+    } catch (e) {
+      if (!authError(e)) setStatus(e.message, 'error');
+    }
   }
 
   /* ---------- AI: DeepSeek ---------- */
@@ -3462,6 +3509,9 @@
         break;
       case 'logs-refresh':
         renderRoute();
+        break;
+      case 'logs-download':
+        downloadLog();
         break;
       case 'export-all':
         exportPosts([]);
