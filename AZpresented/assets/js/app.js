@@ -2512,6 +2512,9 @@
       (state.logFile
         ? '<button class="op" data-action="logs-download">' + L('下载', 'Download') + '</button>'
         : '') +
+      (state.logsFiles.length
+        ? '<button class="op" data-action="logs-download-all">' + L('下载全部', 'Download all') + '</button>'
+        : '') +
       '<button class="op" data-action="logs-refresh">' + L('刷新', 'Refresh') + '</button>' +
       '</div></div>' +
       '<div class="log-list">' + rows + '</div>'
@@ -2528,15 +2531,14 @@
     state.logsEntries = data.entries || [];
   }
 
-  async function downloadLog() {
-    if (!state.logFile) return;
+  async function saveLogDownload(path, filename) {
     try {
       setStatus(L('正在下载日志…', 'Downloading log…'));
       var headers = {};
       if (state.token) headers.Authorization = 'Bearer ' + state.token;
       var response;
       try {
-        response = await fetch(API + '/admin/logs/download?file=' + encodeURIComponent(state.logFile), {
+        response = await fetch(API + path, {
           headers: headers,
           cache: 'no-store'
         });
@@ -2559,7 +2561,6 @@
       var blob = await response.blob();
       var url = URL.createObjectURL(blob);
       var link = document.createElement('a');
-      var filename = state.logFile.replace(/\.gz$/, '');
       link.href = url;
       link.download = filename;
       document.body.appendChild(link);
@@ -2570,6 +2571,16 @@
     } catch (e) {
       if (!authError(e)) setStatus(e.message, 'error');
     }
+  }
+
+  function downloadLog() {
+    if (!state.logFile) return;
+    saveLogDownload('/admin/logs/download?file=' + encodeURIComponent(state.logFile), state.logFile.replace(/\.gz$/, ''));
+  }
+
+  function downloadAllLogs() {
+    if (!state.logsFiles.length) return;
+    saveLogDownload('/admin/logs/download-all', 'az-logs-' + new Date().toISOString().slice(0, 10) + '.zip');
   }
 
   /* ---------- AI: DeepSeek ---------- */
@@ -3512,6 +3523,9 @@
         break;
       case 'logs-download':
         downloadLog();
+        break;
+      case 'logs-download-all':
+        downloadAllLogs();
         break;
       case 'export-all':
         exportPosts([]);
